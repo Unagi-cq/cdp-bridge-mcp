@@ -1,10 +1,10 @@
 import asyncio, json, time, base64
-import importlib
 from pathlib import Path
 from typing import Any
 from contextvars import ContextVar
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ImageContent
 
 from . import simphtml
 
@@ -104,7 +104,7 @@ async def browser_observe(tab_id: str = "", limit: int = 80) -> str:
                 d, {"cmd": "semantic", "method": "observe", "limit": limit},
                 tab_id=session_id, timeout=10, token=token,
             )
-            return json.dumps(result, ensure_ascii=False, default=str)
+            return json.dumps(result, ensure_ascii=False, default=str, separators=(",", ":"))
         except ValueError as e:
             return json.dumps({"status": "error", "error": str(e)}, ensure_ascii=False)
     return await asyncio.to_thread(_run)
@@ -135,7 +135,7 @@ async def browser_act(tab_id: str, page_revision: str, ref: str, action: str, va
                  "ref": ref, "action": action, "value": value},
                 tab_id=session_id, timeout=10, token=token,
             )
-            return json.dumps(result, ensure_ascii=False, default=str)
+            return json.dumps(result, ensure_ascii=False, default=str, separators=(",", ":"))
         except ValueError as e:
             return json.dumps({"status": "error", "error": str(e)}, ensure_ascii=False)
     return await asyncio.to_thread(_run)
@@ -156,44 +156,61 @@ async def browser_get_tabs() -> str:
     return await asyncio.to_thread(_run)
 
 
-@mcp.tool()
-async def browser_scan(tabs_only: bool = False, switch_tab_id: str = "", text_only: bool = False) -> str:
-    """Get simplified HTML content of the active tab plus tab list. The HTML is optimized for LLM consumption (stripped of scripts, styles, invisible elements).
+@mcp.tool(structured_output=False)
+async def browser_scan(tabs_only: bool = False, switch_tab_id: str = "", text_only: bool = False,
+                       max_chars: int = 8000, offset: int = 0) -> str:
+    """Read a page of simplified HTML or plain text (text_only). For controls use browser_observe.
 
-    Args:
-        tabs_only: Only return tab list without page content (saves tokens).
-        switch_tab_id: Switch to this tab before scanning.
-        text_only: Return plain text instead of simplified HTML.
+    switch_tab_id selects the tab. tabs_only lists all tabs without page content.
+    max_chars sets the content budget (1-35000). Continue with metadata.next_offset
+    as offset on the same tab and mode. The page is read live on each call.
     """
     token = _get_token()
-    def _run():
-        d = get_driver()
-        ctx = d.get_context(token)
-        session_id = None
-        if len(d.get_all_sessions(token=token)) == 0:
-            return json.dumps({"status": "error", "msg": "No browser tabs connected. Ensure Chrome extension is running."}, ensure_ascii=False)
 
+    def _run():
+        if not tabs_only and (offset < 0 or not 1 <= max_chars <= 35000):
+            return json.dumps({"status": "error", "msg": "Use offset >= 0 and max_chars between 1 and 35000."})
+        d = get_driver()
+        sessions = d.get_all_sessions(token=token)
+        if not sessions:
+            return json.dumps({"status": "error", "msg": "No browser tabs connected. Ensure Chrome extension is running."})
         if switch_tab_id:
             try:
-                session_id, _ = _select_tab(d, switch_tab_id, token=token)
+                _select_tab(d, switch_tab_id, token=token)
             except ValueError as e:
-                return json.dumps({"status": "error", "msg": str(e)}, ensure_ascii=False)
+                return json.dumps({"status": "error", "msg": str(e)})
 
-        tabs = []
-        for sess in d.get_all_sessions(token=token):
-            sess.pop('connected_at', None)
-            sess.pop('type', None)
-            sess['url'] = sess.get('url', '')[:80]
-            tabs.append(sess)
-
-        result = {
-            "status": "success",
-            "metadata": {"tabs_count": len(tabs), "tabs": tabs, "active_tab": ctx.default_session_id}
-        }
+        ctx = d.get_context(token)
+        active = ctx.default_session_id
+        if not tabs_only and not any(str(tab["id"]) == str(active) for tab in sessions):
+            if offset:
+                return json.dumps({"status": "error", "msg": "Tab disconnected. Restart the scan."})
+            active = ctx.default_session_id = str(sessions[0]["id"])
+        metadata = {"tabs_count": len(sessions), "active_tab": active}
+        # Avoid repeating the complete tab inventory on every page.
+        shown = sessions
         if not tabs_only:
-            importlib.reload(simphtml)
-            result["content"] = simphtml.get_html(d, cutlist=True, maxchars=35000, text_only=text_only, token=token, session_id=session_id)
-        return json.dumps(result, ensure_ascii=False, default=str)
+            tab_limit = 1 if offset else 10
+            shown = sorted(sessions, key=lambda tab: str(tab["id"]) != str(active))[:tab_limit]
+            if len(shown) < len(sessions):
+                metadata["tabs_truncated"] = True
+        title_limit = None if tabs_only else 100
+        metadata["tabs"] = [
+            {"id": tab["id"], "url": (tab.get("url") or "")[:80],
+             "title": (tab.get("title") or "")[:title_limit]}
+            for tab in shown
+        ]
+        result = {"status": "success", "metadata": metadata}
+        if not tabs_only:
+            page = simphtml.get_html(d, cutlist=True, maxchars=None, text_only=text_only,
+                                     token=token, session_id=active)
+            content = page[offset:offset + max_chars]
+            result["content"] = content
+            end = offset + len(content)
+            metadata.update(offset=offset, total_chars=len(page), truncated=end < len(page))
+            if end < len(page):
+                metadata["next_offset"] = end
+        return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     return await asyncio.to_thread(_run)
 
 
@@ -217,9 +234,8 @@ async def browser_execute_js(script: str, switch_tab_id: str = "", no_monitor: b
                 session_id, _ = _select_tab(d, switch_tab_id, token=token)
             except ValueError as e:
                 return json.dumps({"status": "error", "msg": str(e)}, ensure_ascii=False)
-        importlib.reload(simphtml)
         result = simphtml.execute_js_rich(script, d, no_monitor=no_monitor, token=token, session_id=session_id)
-        return json.dumps(result, ensure_ascii=False, default=str)
+        return json.dumps(result, ensure_ascii=False, default=str, separators=(",", ":"))
     return await asyncio.to_thread(_run)
 
 
@@ -381,12 +397,10 @@ async def browser_navigate(url: str) -> str:
     return await asyncio.to_thread(_run)
 
 
-@mcp.tool()
-async def browser_screenshot(tab_id: str = "") -> str:
-    """Take a screenshot of the active tab (returns base64 PNG).
-
-    Args:
-        tab_id: Optional tab ID to screenshot. Uses active tab if empty.
+@mcp.tool(structured_output=False)
+async def browser_screenshot(tab_id: str = "", as_base64: bool = False) -> ImageContent | str:
+    """Return the selected or active tab as an MCP PNG image.
+    Use as_base64 only for legacy JSON export to browser_save_image (large text).
     """
     token = _get_token()
     def _run():
@@ -400,9 +414,12 @@ async def browser_screenshot(tab_id: str = "") -> str:
             except ValueError as e:
                 return json.dumps({"status": "error", "msg": str(e)}, ensure_ascii=False)
         data = _extension_command(d, cmd, tab_id=tab_id, token=token)
-        if isinstance(data, dict) and 'data' in data:
-            return json.dumps({"status": "success", "format": "png", "base64": data['data']}, ensure_ascii=False)
-        return json.dumps({"status": "success", "data": data}, ensure_ascii=False, default=str)
+        png = data.get("data") if isinstance(data, dict) else data
+        if not isinstance(png, str) or not png:
+            return json.dumps({"status": "error", "msg": "Screenshot did not return PNG data."})
+        if as_base64:
+            return json.dumps({"status": "success", "format": "png", "base64": png})
+        return ImageContent(type="image", mimeType="image/png", data=png)
     return await asyncio.to_thread(_run)
 
 
@@ -411,7 +428,7 @@ async def browser_save_image(screenshot_json_str_or_file: str, output_path: str 
     """Save base64 screenshot data to PNG file.
 
     Args:
-        screenshot_json_str_or_file: JSON output from browser_screenshot tool, or path to a JSON file containing the screenshot data.
+        screenshot_json_str_or_file: JSON from browser_screenshot(as_base64=true), or path to a JSON file containing the screenshot data.
         output_path: Output PNG file path or directory. Behavior:
             - Existing directory: save as {directory}/screenshot_{timestamp}.png
             - File path with existing parent dir: save directly to that file

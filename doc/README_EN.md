@@ -8,12 +8,12 @@ Two local demo accounts share the same dashboard URL. The 20-second walkthrough 
 
 ## Quick install · read your first tab
 
-1. Open a terminal in your Claude Code project. You’ll need [Claude Code](https://code.claude.com/docs/en/quickstart), [uv](https://docs.astral.sh/uv/getting-started/installation/) and a Chrome profile for testing. The extension can read and act on pages in that profile. Version 0.1.26 also removes Content Security Policy headers for frames in that profile.
-2. [Download the source ZIP with the Chrome extension · v0.1.26](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.26.zip). Extract it to a folder you can keep. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `src/cdp_bridge/tmwd_cdp_bridge` inside the extracted project. Open a regular website in that profile.
+1. Open a terminal in your Claude Code project. You’ll need [Claude Code](https://code.claude.com/docs/en/quickstart), [uv](https://docs.astral.sh/uv/getting-started/installation/) and a Chrome profile for testing. The extension can read and act on pages in that profile. Version 0.1.27 also removes Content Security Policy headers for frames in that profile.
+2. [Download the source ZIP with the Chrome extension · v0.1.27](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.27.zip). Extract it to a folder you can keep. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `src/cdp_bridge/tmwd_cdp_bridge` inside the extracted project. Open a regular website in that profile.
 3. Register the MCP server in your project, then start a new Claude Code session there and approve the project MCP connection when prompted.
 
 ```sh
-claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.26
+claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.27
 ```
 
 Ask Claude Code:
@@ -31,7 +31,7 @@ Close the single-profile Claude Code session first. In two Chrome profiles, load
 Start the shared local service and leave it running.
 
 ```sh
-uvx cdp-bridge==0.1.26 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
+uvx cdp-bridge==0.1.27 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
 ```
 
 In a fresh project directory, register both connections. Open Claude Code there and enable both servers.
@@ -123,14 +123,14 @@ The MCP service currently exposes 12 tools:
 | `browser_get_tabs` | None | Get all connected browser tabs with their IDs, URLs, and titles, plus the currently active tab |
 | `browser_observe` | `tab_id` (str), `limit` (int) | List visible interactive controls with roles, names, states, positions, short-lived references, and a `page_revision`. Uses the active MCP tab by default; returns up to 150 controls |
 | `browser_act` | `tab_id` (str), `page_revision` (str), `ref` (str), `action` (str), `value` (str) | `click` or `fill` a control returned by `browser_observe`, with the result and page text changes. References are single-use and expire after 60 seconds; observe again when stale |
-| `browser_scan` | `tabs_only` (bool), `switch_tab_id` (str), `text_only` (bool) | Scan the active tab's content. `tabs_only` returns only the tab list to save tokens; `text_only` returns plain text instead of simplified HTML; `switch_tab_id` switches to the given tab before scanning |
+| `browser_scan` | `tabs_only`, `switch_tab_id`, `text_only`, `max_chars`, `offset` | Read simplified HTML or plain text in chunks of 8000 characters by default (1–35000). Pass `metadata.next_offset` as `offset` on the same tab and in the same mode. Each call reads the live page. The first chunk includes up to 10 tabs and subsequent chunks only the active tab. Use `tabs_only=true` for all tabs. |
 | `browser_execute_js` | `script` (str, required), `switch_tab_id` (str), `no_monitor` (bool) | Execute JavaScript in the browser and capture the return value plus DOM change diff. `no_monitor` skips DOM monitoring for speed; `switch_tab_id` switches to the target tab first |
 | `browser_switch_tab` | `tab_id` (str, required) | Switch the MCP-side active tab (does not change what the user sees in Chrome). Subsequent tool calls will target this tab |
 | `browser_focus_tab` | `tab_id` (str, required) | Bring a Chrome tab to the foreground and focus its window, making it visible to the user. Unlike `browser_switch_tab` (which only changes the MCP-side session), this actually activates the Chrome window and tab |
 | `browser_batch` | `commands` (list[dict], required), `tab_id` (str), `timeout` (float) | Run multiple extension/CDP commands in a single request, ideal for complex operation chains that reuse CDP context |
 | `browser_wait` | `condition_js` (str, required), `timeout` (float), `interval` (float), `switch_tab_id` (str) | Poll a JavaScript condition expression until it returns a truthy value. `timeout` max wait in seconds (default 10); `interval` check interval in seconds (default 0.5) |
 | `browser_navigate` | `url` (str, required) | Navigate the active tab to a URL |
-| `browser_screenshot` | `tab_id` (str) | Capture a screenshot of the active tab, returns base64-encoded PNG image data |
+| `browser_screenshot` | `tab_id` (str), `as_base64` (bool) | Returns an MCP PNG image. Use `as_base64=true` for legacy JSON or `browser_save_image` only, as this produces large text responses. |
 | `browser_save_image` | `screenshot_json_str_or_file` (str, required), `output_path` (str) | Save the base64 screenshot data from `browser_screenshot` as a local PNG file. `screenshot_json_str_or_file` is the screenshot JSON string or JSON file path; `output_path` is the output file path or directory |
 
 For semantic actions, call `browser_observe`, select a control `ref`, then pass its `tab_id` and `page_revision` to `browser_act`. Observe again after each action. The current version covers the main document and open Shadow DOM; controls inside iframes are not included.
@@ -368,7 +368,7 @@ In this case, the `Token` field in the browser extension popup must also be set 
 
 ```bash
 # stdio mode
-claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.26
+claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.27
 
 # streamable-http mode (start the service first, then register it)
 claude mcp add --transport http cdp-bridge http://127.0.0.1:8000/mcp

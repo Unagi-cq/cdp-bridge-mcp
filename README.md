@@ -8,12 +8,12 @@ CDP Bridge MCP · [English](./doc/README_EN.md)
 
 ## 快速安装 · 读出第一个标签页
 
-1. 准备一个用于试用的 Chrome Profile，在装有 [Claude Code](https://code.claude.com/docs/en/quickstart) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/) 的电脑上打开项目终端。扩展可以读取和操作该 Profile 的页面，0.1.26 也会移除其中页面和子框架的 CSP 响应头。
-2. [下载含 Chrome 扩展的源码 ZIP · v0.1.26](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.26.zip)，解压到一个可以保留的文件夹。打开 `chrome://extensions`，开启 **开发者模式**，选择 **加载已解压的扩展程序**，选中解压后的 `src/cdp_bridge/tmwd_cdp_bridge` 目录。在这个 Profile 打开一个普通网页。
+1. 准备一个用于试用的 Chrome Profile，在装有 [Claude Code](https://code.claude.com/docs/en/quickstart) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/) 的电脑上打开项目终端。扩展可以读取和操作该 Profile 的页面，0.1.27 也会移除其中页面和子框架的 CSP 响应头。
+2. [下载含 Chrome 扩展的源码 ZIP · v0.1.27](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.27.zip)，解压到一个可以保留的文件夹。打开 `chrome://extensions`，开启 **开发者模式**，选择 **加载已解压的扩展程序**，选中解压后的 `src/cdp_bridge/tmwd_cdp_bridge` 目录。在这个 Profile 打开一个普通网页。
 3. 在项目终端执行下面的命令，然后在同一目录新开 Claude Code 会话，按提示启用项目的 MCP 连接。
 
 ```sh
-claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.26
+claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.27
 ```
 
 复制到 Claude Code：
@@ -31,7 +31,7 @@ claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0
 在一个终端启动本地服务并保持运行。
 
 ```sh
-uvx cdp-bridge==0.1.26 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
+uvx cdp-bridge==0.1.27 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
 ```
 
 在另一个终端进入新的项目目录，添加两条连接。在该目录启动 Claude Code，启用这两项服务。
@@ -123,14 +123,14 @@ MCP 服务当前暴露以下 12 个工具：
 | `browser_get_tabs` | 无 | 获取所有已连接的浏览器标签页，返回标签页 ID、URL 和标题列表，以及当前活动标签页 |
 | `browser_observe` | `tab_id` (str), `limit` (int) | 列出可见交互控件，返回角色、名称、状态、位置、短期引用及 `page_revision`。默认观察 MCP 当前标签页；最多返回 150 个控件 |
 | `browser_act` | `tab_id` (str), `page_revision` (str), `ref` (str), `action` (str), `value` (str) | 对 `browser_observe` 返回的控件执行 `click` 或 `fill`，返回操作结果与页面文本变化。引用只能使用一次，有效期 60 秒；失效后重新观察 |
-| `browser_scan` | `tabs_only` (bool), `switch_tab_id` (str), `text_only` (bool) | 扫描活动标签页内容。`tabs_only` 仅返回标签页列表节省 token；`text_only` 返回纯文本而非简化 HTML；`switch_tab_id` 在扫描前先切换到指定标签页 |
+| `browser_scan` | `tabs_only`, `switch_tab_id`, `text_only`, `max_chars`, `offset` | 按字符读取简化 HTML 或纯文本。每页默认 8000 字符，可设 1–35000。保持相同标签和模式，将 `metadata.next_offset` 传给 `offset` 继续。每次重新读取页面，动态内容可能变化。首页最多附带 10 个标签，后续仅附当前标签。`tabs_only=true` 返回所有标签。 |
 | `browser_execute_js` | `script` (str, 必填), `switch_tab_id` (str), `no_monitor` (bool) | 在浏览器中执行 JavaScript 并捕获返回值及 DOM 变更 diff。`no_monitor` 跳过 DOM 监控可提速；`switch_tab_id` 先切换到目标标签页再执行 |
 | `browser_switch_tab` | `tab_id` (str, 必填) | 切换 MCP 侧的活动标签页（不改变用户在 Chrome 中看到的标签页），后续工具调用将作用于该标签页 |
 | `browser_focus_tab` | `tab_id` (str, 必填) | 将 Chrome 标签页置于前台并聚焦窗口，使标签页对用户可见。区别于 `browser_switch_tab`（仅切换 MCP 侧会话），此工具会实际激活 Chrome 窗口和标签页 |
 | `browser_batch` | `commands` (list[dict], 必填), `tab_id` (str), `timeout` (float) | 一次请求批量执行多个扩展/CDP 命令，适合需要复用 CDP 上下文的复杂操作链 |
 | `browser_wait` | `condition_js` (str, 必填), `timeout` (float), `interval` (float), `switch_tab_id` (str) | 轮询等待 JavaScript 条件表达式返回真值。`timeout` 最长等待秒数（默认 10）；`interval` 检查间隔秒数（默认 0.5） |
 | `browser_navigate` | `url` (str, 必填) | 导航活动标签页到指定 URL |
-| `browser_screenshot` | `tab_id` (str) | 对活动标签页截图，返回 base64 编码的 PNG 图片数据 |
+| `browser_screenshot` | `tab_id` (str), `as_base64` (bool) | 默认返回 MCP 原生 PNG 图片。需要旧版 JSON 或调用 `browser_save_image` 时设置 `as_base64=true`，会产生大量文本。 |
 | `browser_save_image` | `screenshot_json_str_or_file` (str, 必填), `output_path` (str) | 将 `browser_screenshot` 返回的 base64 截图数据保存为本地 PNG 文件。`screenshot_json_str_or_file` 为截图 JSON 字符串或 JSON 文件路径；`output_path` 为输出路径或目录 |
 
 语义操作流程：先调用 `browser_observe`，从结果中选择控件的 `ref`，再把同一结果中的 `tab_id` 和 `page_revision` 传给 `browser_act`。操作后重新观察。当前版本支持页面主文档与开放的 Shadow DOM；iframe 内的控件尚未包含在结果中。
@@ -379,7 +379,7 @@ uvx cdp-bridge@latest --transport streamable-http --port 8000 --ws-port 18767
 
 ```bash
 # stdio 模式
-claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.26
+claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.27
 
 # streamable-http 模式（先启动服务，再注册）
 claude mcp add --transport http cdp-bridge http://127.0.0.1:8000/mcp

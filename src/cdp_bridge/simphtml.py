@@ -708,9 +708,9 @@ def find_changed_elements(before_html, after_html):
     return result
 
 def get_html(driver, cutlist=False, maxchars=35000, instruction="", extra_js="", text_only=False, token=None, session_id=None):
-    if cutlist: rr = driver.execute_js(js_findMainList + "return findMainList(document.body);", token=token, session_id=session_id).get('data', [])
+    if cutlist and not text_only: rr = driver.execute_js(js_findMainList + "return findMainList(document.body);", token=token, session_id=session_id).get('data', [])
     page = get_main_block(driver, extra_js=extra_js, text_only=text_only, token=token, session_id=session_id)
-    if text_only: return page
+    if text_only: return page[:maxchars]
     soup = optimize_html_for_tokens(page)
     for div in soup.select('div[data-tag="iframe"]'):
         div.name = 'iframe'; del div['data-tag']
@@ -730,7 +730,9 @@ def get_html(driver, cutlist=False, maxchars=35000, instruction="", extra_js="",
         if avg_len < 200 or (avg_len < 700 and total_len < 2500): continue
         hit = [it for it in items if instruction and instruction.strip() and instruction in it.get_text(" ",strip=True)]
         keep = hit[:6] if hit else items[:3]
-        removed = [it for it in items if it not in keep]
+        # BeautifulSoup compares tags by markup. Identical rows are distinct nodes.
+        keep_ids = {id(it) for it in keep}
+        removed = [it for it in items if id(it) not in keep_ids]
         sample_texts = []
         for rm in removed[:5]:
             txt = rm.get_text(" ", strip=True)[:40]
@@ -744,84 +746,10 @@ def get_html(driver, cutlist=False, maxchars=35000, instruction="", extra_js="",
     ss = str(optimize_html_for_tokens(soup)) if lists else html
     saved_percent = 0 if not html else 100 - len(ss) * 100 // len(html)
     log(f"[get_html] Result: {len(html)} -> {len(ss)} chars after cutlist ({saved_percent}% saved)")
-    if len(ss) > maxchars: ss = str(smart_truncate(soup, maxchars))
-    return ss
+    # A scan may request the full simplified string for deterministic paging.
+    # Apply the cap after serialization so even a single text node is bounded.
+    return ss[:maxchars]
 
-def smart_truncate(soup, budget, _depth=0):
-    """原地截断 soup 使其接近 budget 字符。
-    策略：穿透单子元素找分叉点；top3 能扛住 over 则按比例分担，否则从尾部删子元素。"""
-    CUT_THRESHOLD = 8000  # 小于此值直接去尾，大于则继续递归找分叉点
-    indent = '  ' * _depth
-    def cut(ele, keep):
-        from bs4 import NavigableString
-        s = str(ele)
-        over = len(s) - keep
-        if over <= 0: return
-        # 保护 FAKE ELEMENT 提示标签
-        protected = [c.extract() for c in ele.find_all(lambda tag: tag.string and '[FAKE ELEMENT]' in tag.string)]
-        s = str(ele)
-        over = len(s) - keep
-        if over <= 0:
-            for p in protected: ele.append(p)
-            return
-        marker = f' [TRUNCATED {over//1000}k chars]'
-        inner = ele.decode_contents()
-        tag_overhead = len(s) - len(inner)
-        inner_keep = max(keep - tag_overhead - len(marker), 0)
-        ele.clear()
-        if inner_keep > 0:
-            ele.append(BeautifulSoup(inner[:inner_keep], 'html.parser'))
-        ele.append(NavigableString(marker))
-        for p in protected: ele.append(p)
-    total = len(str(soup))
-    if total <= budget: return soup
-    kids = [(c, len(str(c))) for c in soup.children if c.name and not (c.string and '[FAKE ELEMENT]' in c.string)]
-    if not kids: return soup
-    selflen = total - sum(l for _, l in kids)
-    remaining_budget = max(budget - selflen, 0)
-    tag = getattr(soup, 'name', '?')
-    log(f'{indent}[smart_truncate] <{tag}> total={total} budget={budget} selflen={selflen} kids={len(kids)}')
-    # === 1 kid: 穿透 ===
-    if len(kids) == 1:
-        log(f'{indent}  -> single child, recurse into <{kids[0][0].name}>')
-        smart_truncate(kids[0][0], remaining_budget, _depth)
-        return soup
-    over = sum(l for _, l in kids) - remaining_budget
-    if over <= 0: return soup
-    # 看 top 3 能否承担 over
-    ranked = sorted(range(len(kids)), key=lambda i: kids[i][1], reverse=True)
-    tops = list(ranked[:min(3, len(ranked))])
-    top_total = sum(kids[i][1] for i in tops)
-    if top_total < over:
-        # === top 3 扛不住，从尾部删子元素 ===
-        removed = 0
-        removed_count = 0
-        while kids and removed < over:
-            c, l = kids.pop(); c.decompose()
-            removed += l; removed_count += 1
-        log(f'{indent}  -> tail-cut: removed {removed_count} children ({removed//1000}k chars) from end')
-        return soup
-    # === top 2-3 按比例分担 ===
-    # 过滤掉太小的 kid（不到最大的 10%），让大的全扛
-    max_size = kids[ranked[0]][1]
-    filtered = [i for i in tops if kids[i][1] >= max_size * 0.1]
-    filtered_total = sum(kids[i][1] for i in filtered)
-    if filtered_total >= over:
-        tops, top_total = filtered, filtered_total
-    # 先打印所有分配计划
-    actions = []
-    for i in tops:
-        c, l = kids[i]
-        share = int(over * l / top_total)
-        new_keep = l - share
-        log(f'{indent}  -> <{c.name}> {l} -> {new_keep} (share={share})')
-        actions.append((c, l, new_keep))
-    # 再统一执行
-    for c, l, new_keep in actions:
-        if new_keep <= 0: c.decompose()
-        elif new_keep > CUT_THRESHOLD: smart_truncate(c, new_keep, _depth + 1)
-        else: cut(c, new_keep)
-    return soup
 
 def execute_js_rich(script, driver, no_monitor=False, token=None, session_id=None):
     last_html = None
