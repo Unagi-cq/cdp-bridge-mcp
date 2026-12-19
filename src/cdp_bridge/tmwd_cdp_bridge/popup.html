@@ -16,13 +16,14 @@ button{height:30px;border:0;border-radius:8px;padding:0 12px;background:#182033;
 button:hover{background:#263047;box-shadow:0 6px 14px rgba(18,24,38,.16)}
 button:active{transform:translateY(1px);box-shadow:none}
 .status{display:flex;align-items:center;gap:10px;padding:9px 14px;color:#5f6b7a;font-size:12px;background:#fbfcfd;}
-.dot{width:7px;height:7px;border-radius:50%;background:#18a058;box-shadow:0 0 0 3px rgba(24,160,88,.12);}
+.dot{flex:none;width:7px;height:7px;border-radius:50%;background:#18a058;box-shadow:0 0 0 3px rgba(24,160,88,.12);}
 .status-left{display:flex;align-items:center;gap:8px;min-width:0;}
 .config{display:grid;grid-template-columns:1fr 92px;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(18,24,38,.07);background:#fbfcfd;}
 .config label{display:block;color:#5f6b7a;font-size:11px;margin-bottom:3px;}
 .config input{width:100%;height:28px;border:1px solid rgba(18,24,38,.14);border-radius:7px;padding:0 8px;font:12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;}
 .config .full{grid-column:1 / -1;}
 .preview{grid-column:1 / -1;color:#6b7280;font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;}
+.status-left:not([data-status="connected"]) .dot{background:#d97706;box-shadow:none;}
 </style>
 </head>
 <body>
@@ -38,8 +39,8 @@ button:active{transform:translateY(1px);box-shadow:none}
   </div>
   <div class="config">
     <div><label>Bridge Host</label><input id="bridgeHost" placeholder="127.0.0.1"></div>
-    <div><label>Port</label><input id="bridgePort" type="number" min="1" max="65535" placeholder="optional"></div>
-    <div class="full"><label>Token (http模式下的用户标识)</label><div style="display:flex;gap:6px;"><input id="bridgeToken" placeholder="optional" style="flex:1"><button id="genToken" style="width:auto;padding:0 10px;font-size:11px;background:#4f5d73;">随机</button></div></div>
+    <div><label>WS Port</label><input id="bridgePort" type="number" min="1" max="65535" placeholder="optional"></div>
+    <div class="full"><label>Token (http模式下的用户标识)</label><div style="display:flex;gap:6px;"><input id="bridgeToken" type="password" placeholder="optional" style="flex:1"><button id="genToken" style="width:auto;padding:0 10px;font-size:11px;background:#4f5d73;">随机</button></div></div>
     <div id="wsPreview" class="preview">ws://127.0.0.1:18765</div>
     <button id="saveBridge" class="full">保存连接配置</button>
   </div>
@@ -51,7 +52,7 @@ button:active{transform:translateY(1px);box-shadow:none}
     <div class="full" style="color:#6b7280;font-size:11px;">右下角的 CDP Bridge 连接状态浮标</div>
   </div>
   <div class="status">
-    <div class="status-left"><span class="dot"></span><span id="state">Ready</span></div>
+    <div class="status-left"><span class="dot"></span><span id="state">正在连接…</span></div>
   </div>
 </div>
 <script src="popup.js"></script>

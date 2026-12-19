@@ -8,12 +8,12 @@ Two local demo accounts share the same dashboard URL. The 20-second walkthrough 
 
 ## Quick install · read your first tab
 
-1. Open a terminal in your Claude Code project. You’ll need [Claude Code](https://code.claude.com/docs/en/quickstart), [uv](https://docs.astral.sh/uv/getting-started/installation/) and a Chrome profile for testing. The extension can read and act on pages in that profile. Version 0.1.25 also removes Content Security Policy headers for frames in that profile.
-2. [Download the Chrome extension ZIP · v0.1.25](https://github.com/Unagi-cq/cdp-bridge-mcp/releases/download/v0.1.25/cdp-bridge-extension-0.1.25.zip). Extract it to a folder you can keep. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the folder containing `manifest.json`. Open a regular website in that profile.
+1. Open a terminal in your Claude Code project. You’ll need [Claude Code](https://code.claude.com/docs/en/quickstart), [uv](https://docs.astral.sh/uv/getting-started/installation/) and a Chrome profile for testing. The extension can read and act on pages in that profile. Version 0.1.26 also removes Content Security Policy headers for frames in that profile.
+2. [Download the source ZIP with the Chrome extension · v0.1.26](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.26.zip). Extract it to a folder you can keep. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `src/cdp_bridge/tmwd_cdp_bridge` inside the extracted project. Open a regular website in that profile.
 3. Register the MCP server in your project, then start a new Claude Code session there and approve the project MCP connection when prompted.
 
 ```sh
-claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.25
+claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.26
 ```
 
 Ask Claude Code:
@@ -31,7 +31,7 @@ Close the single-profile Claude Code session first. In two Chrome profiles, load
 Start the shared local service and leave it running.
 
 ```sh
-uvx cdp-bridge==0.1.25 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
+uvx cdp-bridge==0.1.26 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
 ```
 
 In a fresh project directory, register both connections. Open Claude Code there and enable both servers.
@@ -153,7 +153,7 @@ You can change the connection settings from the extension popup:
 </p>
 
 - `Bridge Host`: Can be `127.0.0.1`, `localhost`, or a domain name. When using a domain, the port can be omitted, e.g. `bridge.example.com`.
-- `Port`: The WebSocket port. The local default is `18765`. If the MCP service was started with `--ws-port`, set the same port here. For a domain-based setup using the default WebSocket port, this field can be left empty.
+- `WS Port`: The WebSocket port. The local default is `18765`. If the MCP service was started with `--ws-port`, set the same port here. For a domain-based setup using the default WebSocket port, this field can be left empty.
 - `Token`: In `streamable-http` multi-user mode, this binds the browser extension and MCP client to the same user context. When left empty, the extension automatically fills in the default value `__default__`. If you use a Bearer token to access a remote MCP service, this field must match the client's token exactly.
 
 ## Configure MCP
@@ -174,9 +174,13 @@ CDP Bridge supports two MCP transport modes. Choose based on your use case:
 | Parameter | Default | Applies To | Description |
 | --- | --- | --- | --- |
 | `--transport` | `stdio` | Both modes | MCP transport mode. Choose `stdio` or `streamable-http`. |
+| `--host` | `127.0.0.1` | `streamable-http` only | MCP HTTP bind address. WebSocket follows this by default. |
+| `--ws-host` | HTTP host or loopback in stdio | Both modes | Override the extension bind address. Remote access requires HTTP mode and a token whitelist. |
 | `--ws-port` | `18765` | Both modes | WebSocket port used by the browser extension. Configurable in either `stdio` or `streamable-http` mode. |
 | `--port` | `8000` | `streamable-http` only | MCP HTTP service port. Only used with `--transport streamable-http`. The client URL is `http://127.0.0.1:<port>/mcp`. |
-| `--tokens` | empty | `streamable-http` only | Comma-separated whitelist of allowed tokens. When empty, any token is accepted. |
+| `--tokens` | empty | `streamable-http` only | Comma-separated whitelist of allowed tokens. Required for non-loopback listeners. |
+
+For LAN use, set `CDP_BRIDGE_TOKENS` to a strong random secret and bind with `--host` to the server’s LAN IP. Use that IP and port `18765` in the extension, and port `8000` with path `/mcp` in the MCP client. Both use the same token. Avoid `__default__` and use a trusted network or encrypted tunnel because HTTP and WS are plaintext. The internal HTTP listener stays on loopback at `--ws-port + 1`.
 
 Note: `--ws-port` is the port the browser extension connects to on the backend; `--port` is the HTTP port MCP clients connect to. They are not the same port.
 
@@ -283,7 +287,7 @@ In `streamable-http` mode, the server isolates browser session spaces by token.
 - Browser extensions pass the same token via the `Token` field in the popup
 - **The client token and extension token must match exactly** so the server can route them to the same user context
 - If the extension's `Token` field is left empty, it defaults to `__default__`
-- If the server is not configured with `--tokens`, any token is accepted. With `--tokens`, only whitelisted tokens are allowed
+- On loopback only, if the server is not configured with `--tokens`, any token is accepted. With `--tokens`, only whitelisted tokens are allowed
 - On the **same machine**, you can have different Browser Profiles use different tokens to operate multiple accounts on the same platform in parallel
 - On **different machines**, multiple users can connect to the same `streamable-http` service and be isolated by their respective tokens
 
@@ -364,7 +368,7 @@ In this case, the `Token` field in the browser extension popup must also be set 
 
 ```bash
 # stdio mode
-claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.25
+claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.26
 
 # streamable-http mode (start the service first, then register it)
 claude mcp add --transport http cdp-bridge http://127.0.0.1:8000/mcp

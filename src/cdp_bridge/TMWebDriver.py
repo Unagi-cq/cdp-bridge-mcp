@@ -1,3 +1,4 @@
+from ipaddress import ip_address
 import json, threading, time, uuid, queue, socket, requests, traceback, sys
 from typing import Dict, Any, Optional, List
 from simple_websocket_server import WebSocketServer, WebSocket
@@ -7,12 +8,14 @@ from bottle import request
 def log(*args, **kwargs):
     print(*args, file=sys.stderr, flush=True, **kwargs)
 
-def _tlog(token, *args, **kwargs):
-    """Log with token prefix when token is meaningful."""
-    if token and token != '__default__':
-        print(f"[{token}]", *args, file=sys.stderr, flush=True, **kwargs)
-    else:
-        print(*args, file=sys.stderr, flush=True, **kwargs)
+def is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
+
 
 class Session:
     def __init__(self, session_id, info, client=None):
@@ -95,13 +98,16 @@ class TokenManager:
             expired = [t for t, ctx in self.contexts.items()
                        if time.time() - ctx.last_active > max_idle and t != '__default__']
             for t in expired:
-                _tlog(t, "[TokenManager] Cleaning expired context")
+                log("[TokenManager] Cleaning expired context")
                 del self.contexts[t]
 
 
 class TMWebDriver:
     def __init__(self, host: str = '127.0.0.1', port: int = 18765, multi_user: bool = False, allowed_tokens: Optional[List[str]] = None):
-        self.host, self.port = host, port
+        if not is_loopback(host) and (not multi_user or not allowed_tokens or
+                                      any(not t.strip() or t == "__default__" for t in allowed_tokens)):
+            raise ValueError("Remote WebSocket access requires a token whitelist")
+        self.host, self.port = ("127.0.0.1" if host == "localhost" else host), port
         self.multi_user = multi_user
 
         if multi_user:
@@ -109,21 +115,26 @@ class TMWebDriver:
         else:
             self._default_ctx = UserContext("__default__")
 
-        # Legacy attributes for backward compat (delegate to default context in single-user mode)
-        self.is_remote = socket.socket().connect_ex((host, port+1)) == 0
-        if not self.is_remote:
+        # Only local stdio processes may reuse an existing driver. An HTTP
+        # instance must own its listeners and enforce its own token policy.
+        self.is_remote = False
+        if not multi_user:
+            with socket.socket() as probe:
+                self.is_remote = probe.connect_ex(("127.0.0.1", port + 1)) == 0
+        if self.is_remote:
+            self.remote = f'http://127.0.0.1:{port+1}/link'
+            log(f"Reusing local extension bridge (--ws-port {port})")
+        else:
             self.start_ws_server()
             self.start_http_server()
-        else:
-            self.remote = f'http://{self.host}:{self.port+1}/link'
 
     def get_context(self, token: Optional[str] = None) -> UserContext:
         if not self.multi_user:
             return self._default_ctx
-        if not token:
-            return self.token_manager.get_context("__default__")
-        if not self.token_manager.validate(token):
-            raise ValueError(f"Token rejected: {token}")
+        if token is None and self.token_manager.allowed_tokens is None:
+            token = "__default__"
+        if not isinstance(token, str) or not token or not self.token_manager.validate(token):
+            raise ValueError("Token rejected")
         return self.token_manager.get_context(token)
 
     # Backward-compatible properties that delegate to default context
@@ -163,7 +174,7 @@ class TMWebDriver:
             session_info = {'url': data.get('url'), 'title': data.get('title', ''), 'type': 'http'}
             if session_id not in ctx.sessions:
                 session = Session(session_id, session_info, queue.Queue())
-                _tlog(token, f"Browser http connected: {session.url} (Session: {session_id})")
+                log(f"Browser http connected: {session.url} (Session: {session_id})")
                 ctx.sessions[session_id] = session
             session = ctx.sessions[session_id]
             if session.disconnect_at is not None and session.type != 'http': session.reconnect(queue.Queue(), session_info)
@@ -205,20 +216,19 @@ class TMWebDriver:
                 timeout = float(data.get('timeout', 10.0))
                 try:
                     result = self.execute_js(code, timeout=timeout, session_id=session_id, token=token)
-                    _tlog(token, '[remote result]', (str(code)[:50] + ' RESULT:' +str(result)[:50]).replace('\n', ' '))
+                    log('[remote result]', (str(code)[:50] + ' RESULT:' +str(result)[:50]).replace('\n', ' '))
                     return json.dumps({'r': result}, ensure_ascii=False)
                 except Exception as e:
                     return json.dumps({'r': {'error': str(e)}}, ensure_ascii=False)
             return 'ok'
-        def run():
-            from wsgiref.simple_server import make_server, WSGIServer, WSGIRequestHandler
-            from socketserver import ThreadingMixIn
-            class _T(ThreadingMixIn, WSGIServer): pass
-            class _H(WSGIRequestHandler):
-                def log_request(self, *a): pass
-            make_server(self.host, self.port+1, app, server_class=_T, handler_class=_H).serve_forever()
-        http_thread = threading.Thread(target=run, daemon=True)
-        http_thread.start()  
+        from wsgiref.simple_server import make_server, WSGIServer, WSGIRequestHandler
+        from socketserver import ThreadingMixIn
+        class _T(ThreadingMixIn, WSGIServer): pass
+        class _H(WSGIRequestHandler):
+            def log_request(self, *a): pass
+
+        self.http_server = make_server("127.0.0.1", self.port + 1, app, server_class=_T, handler_class=_H)
+        threading.Thread(target=self.http_server.serve_forever, daemon=True).start()
 
     def clean_sessions(self, token=None):
         ctx = self.get_context(token)
@@ -227,16 +237,33 @@ class TMWebDriver:
     def start_ws_server(self) -> None:
         driver = self
         class JSExecutor(WebSocket):
+            def connected(self):
+                origin = self.request.headers.get("Origin")
+                if origin is not None and not origin.startswith("chrome-extension://"):
+                    self.close(1008, "Extension origin required")
+
             def handle(self) -> None:
+                if self.closed:
+                    return
                 try:
                     data = json.loads(self.data)
-                    if data.get('type') in ['ext_ready', 'tabs_update']:
-                        token = data.get('token', '__default__') if driver.multi_user else '__default__'
+                    kind = data.get("type")
+                    token = getattr(self, "_token", None)
+                    if token is None:
+                        if kind != "ext_ready":
+                            return self.close(1008, "Expected ext_ready")
+                        token = data.get("token", "__default__") if driver.multi_user else "__default__"
+                    elif driver.multi_user and data.get("token", token) != token:
+                        return self.close(1008, "Token change rejected")
+                    try:
                         ctx = driver.get_context(token)
-                        self._token = token
+                    except ValueError:
+                        return self.close(1008, "Token rejected")
+                    self._token = token
+                    if kind in ("ext_ready", "tabs_update"):
                         tabs = data.get('tabs', [])
                         current_tab_ids = {str(tab['id']) for tab in tabs}
-                        _tlog(token, f"Received tabs update: {current_tab_ids}")
+                        log(f"Received tabs update: {current_tab_ids}")
                         for sid in list(ctx.sessions.keys()):
                             sess = ctx.sessions[sid]
                             if sess.type == 'ext_ws' and sid not in current_tab_ids:
@@ -248,31 +275,24 @@ class TMWebDriver:
                             if sess and sess.is_active() and sess.ws_client is self:
                                 sess.info = session_info
                             else: driver._register_client(session_id, self, session_info, token=token)
-                    elif data.get('type') == 'ack':
-                        token = getattr(self, '_token', '__default__')
-                        ctx = driver.get_context(token)
+                    elif kind == 'ack':
                         ctx.acks[data.get('id','')] = True
-                    elif data.get('type') == 'result':
-                        token = getattr(self, '_token', '__default__')
-                        ctx = driver.get_context(token)
+                    elif kind == 'result':
                         ctx.results[data.get('id')] = {'success': True, 'data': data.get('result'), 'newTabs': data.get('newTabs', [])}
-                    elif data.get('type') == 'error':
-                        token = getattr(self, '_token', '__default__')
-                        ctx = driver.get_context(token)
+                    elif kind == 'error':
                         ctx.results[data.get('id')] = {'success': False, 'data': data.get('error'), 'newTabs': data.get('newTabs', [])}
-                except Exception as e:
-                    _tlog(getattr(self, '_token', None), f"Error handling message: {e}")
-                    if hasattr(self, 'data'): _tlog(getattr(self, '_token', None), self.data)
-            def connected(self): (f"New connection from {self.address}")
+                except (ValueError, TypeError, AttributeError, KeyError):
+                    self.close(1007, "Invalid bridge message")
+
             def handle_close(self):
-                _tlog(getattr(self, '_token', None), f"WS Connection closed: {self.address}")
+                log(f"WS Connection closed: {self.address}")
                 driver._unregister_client(self)
 
         self.server = WebSocketServer(self.host, self.port, JSExecutor)
         server_thread = threading.Thread(target=self.server.serve_forever)
         server_thread.daemon = True
         server_thread.start()
-        log(f"WebSocket server running on ws://{self.host}:{self.port}")
+        log(f"Browser extension (--ws-port): ws://{self.host}:{self.port}")
 
     def _register_client(self, session_id: str, client: WebSocket, session_info, token: Optional[str] = None) -> None:
         ctx = self.get_context(token)
@@ -281,18 +301,18 @@ class TMWebDriver:
         if is_new_session:
             session = Session(session_id, session_info, client)
             ctx.sessions[session_id] = session
-            _tlog(token, f"New tab connected: {session.url} (Session: {session_id})")
+            log(f"New tab connected: {session.url} (Session: {session_id})")
         else:
             session = ctx.sessions[session_id]
             session.reconnect(client, session_info)
-            _tlog(token, f"Tab reconnected: {session.url} (Session: {session_id})")
+            log(f"Tab reconnected: {session.url} (Session: {session_id})")
 
         ctx.latest_session_id = session_id
         if ctx.default_session_id is None: ctx.default_session_id = session_id
 
     def _unregister_client(self, client: WebSocket) -> None:
         if self.multi_user:
-            for ctx in self.token_manager.contexts.values():
+            for ctx in list(self.token_manager.contexts.values()):
                 for session in ctx.sessions.values():
                     if session.ws_client == client: session.mark_disconnected()
         else:
@@ -304,7 +324,7 @@ class TMWebDriver:
         explicit_session = session_id is not None
         if session_id is None: session_id = ctx.default_session_id
         if self.is_remote:
-            _tlog(token, 'remote_execute_js')
+            log('remote_execute_js')
             cmd = {"cmd": "execute_js", "sessionId": session_id,
                    "code": code, "timeout": str(timeout)}
             if token: cmd["token"] = token
@@ -322,7 +342,7 @@ class TMWebDriver:
                 alive_sessions = [s for s in ctx.sessions.values() if s.is_active()]
                 if alive_sessions:
                     session = alive_sessions[0]
-                    _tlog(token, f"会话 {session_id} 未连接，自动切换到最新活动会话: {session.id}")
+                    log(f"会话 {session_id} 未连接，自动切换到最新活动会话: {session.id}")
                     session_id = ctx.default_session_id = session.id
                 if not session or not session.is_active():
                     raise ValueError(f"会话ID {session_id} 未连接")
@@ -414,10 +434,10 @@ class TMWebDriver:
             matched = self._remote_cmd(cmd).get('r', [])
         else:
             matched = self.find_session(url_pattern, token=token)
-        if not matched: return _tlog(token, f"警告: 未找到URL包含 '{url_pattern}' 的会话")
-        if len(matched) > 1: _tlog(token, f"警告: 找到多个URL包含 '{url_pattern}' 的会话，选择第一个")
+        if not matched: return log(f"警告: 未找到URL包含 '{url_pattern}' 的会话")
+        if len(matched) > 1: log(f"警告: 找到多个URL包含 '{url_pattern}' 的会话，选择第一个")
         ctx.default_session_id, info = matched[0]
-        _tlog(token, f"成功设置默认会话: {ctx.default_session_id}: {info['url']}")
+        log(f"成功设置默认会话: {ctx.default_session_id}: {info['url']}")
         return ctx.default_session_id
 
     def jump(self, url, timeout=10, token=None):

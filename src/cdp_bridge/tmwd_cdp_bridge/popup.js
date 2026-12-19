@@ -13,6 +13,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   loadBridgeConfig();
   loadBadgeState();
+  refreshStatus();
+  setInterval(refreshStatus, 1000);
 });
 
 async function loadBridgeConfig() {
@@ -58,13 +60,27 @@ function updatePreview() {
 }
 
 async function saveBridgeConfig() {
-  const state = document.getElementById('state');
+  document.getElementById('state').textContent = '正在保存…';
   const config = readBridgeConfig();
+  document.getElementById('bridgeToken').type = 'password';
   const resp = await chrome.runtime.sendMessage({ cmd: 'bridge_config_set', config });
   if (resp?.data?.bridgeToken) {
     document.getElementById('bridgeToken').value = resp.data.bridgeToken;
   }
-  state.textContent = 'Bridge config saved';
+  await refreshStatus();
+}
+
+async function refreshStatus() {
+  const { status } = await chrome.runtime.sendMessage({ cmd: 'bridge_status' });
+  const messages = {
+    connecting: '正在连接 WebSocket…',
+    connected: 'WebSocket 已连接',
+    rejected: '连接被拒绝，请检查扩展 Token 是否在服务端白名单内。',
+    failed: '连接失败，正在重试。请检查主机和防火墙，端口应填写 --ws-port（默认 18765），不要填 MCP 的 --port（默认 8000）。',
+  };
+  const state = document.getElementById('state');
+  state.textContent = messages[status] || '等待连接';
+  state.parentElement.dataset.status = status;
 }
 
 function updateBadgeButton(visible) {
@@ -88,5 +104,8 @@ function generateToken() {
   const arr = new Uint8Array(12);
   crypto.getRandomValues(arr);
   const token = Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
-  document.getElementById('bridgeToken').value = token;
+  const field = document.getElementById('bridgeToken');
+  field.type = 'text';
+  field.value = token;
+  field.select();
 }

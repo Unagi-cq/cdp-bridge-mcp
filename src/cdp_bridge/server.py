@@ -16,10 +16,11 @@ from .TMWebDriver import TMWebDriver
 driver: TMWebDriver | None = None
 
 
-def configure_driver(websocket_port: int = 18765, multi_user: bool = False, allowed_tokens: list[str] | None = None) -> TMWebDriver:
+def configure_driver(websocket_port: int = 18765, multi_user: bool = False, allowed_tokens: list[str] | None = None,
+                     websocket_host: str = "127.0.0.1") -> TMWebDriver:
     global driver
     if driver is None:
-        driver = TMWebDriver(port=websocket_port, multi_user=multi_user, allowed_tokens=allowed_tokens)
+        driver = TMWebDriver(host=websocket_host, port=websocket_port, multi_user=multi_user, allowed_tokens=allowed_tokens)
     return driver
 
 def get_driver():

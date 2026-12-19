@@ -8,12 +8,12 @@ CDP Bridge MCP · [English](./doc/README_EN.md)
 
 ## 快速安装 · 读出第一个标签页
 
-1. 准备一个用于试用的 Chrome Profile，在装有 [Claude Code](https://code.claude.com/docs/en/quickstart) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/) 的电脑上打开项目终端。扩展可以读取和操作该 Profile 的页面，0.1.25 也会移除其中页面和子框架的 CSP 响应头。
-2. [下载 Chrome 扩展 ZIP · v0.1.25](https://github.com/Unagi-cq/cdp-bridge-mcp/releases/download/v0.1.25/cdp-bridge-extension-0.1.25.zip)，解压到一个可以保留的文件夹。打开 `chrome://extensions`，开启 **开发者模式**，选择 **加载已解压的扩展程序**，选中解压后包含 `manifest.json` 的目录。在这个 Profile 打开一个普通网页。
+1. 准备一个用于试用的 Chrome Profile，在装有 [Claude Code](https://code.claude.com/docs/en/quickstart) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/) 的电脑上打开项目终端。扩展可以读取和操作该 Profile 的页面，0.1.26 也会移除其中页面和子框架的 CSP 响应头。
+2. [下载含 Chrome 扩展的源码 ZIP · v0.1.26](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.26.zip)，解压到一个可以保留的文件夹。打开 `chrome://extensions`，开启 **开发者模式**，选择 **加载已解压的扩展程序**，选中解压后的 `src/cdp_bridge/tmwd_cdp_bridge` 目录。在这个 Profile 打开一个普通网页。
 3. 在项目终端执行下面的命令，然后在同一目录新开 Claude Code 会话，按提示启用项目的 MCP 连接。
 
 ```sh
-claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.25
+claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.26
 ```
 
 复制到 Claude Code：
@@ -31,7 +31,7 @@ claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0
 在一个终端启动本地服务并保持运行。
 
 ```sh
-uvx cdp-bridge==0.1.25 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
+uvx cdp-bridge==0.1.26 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
 ```
 
 在另一个终端进入新的项目目录，添加两条连接。在该目录启动 Claude Code，启用这两项服务。
@@ -152,8 +152,8 @@ MCP 服务当前暴露以下 12 个工具：
   <img src="./doc/plugin.png" alt="CDP Bridge 浏览器插件弹窗" width="360" />
 </p>
 
-- `Bridge Host`：可填写 `127.0.0.1`、`localhost` 或域名。填写域名时可以不填端口，例如 `bridge.example.com`。
-- `Port`：WebSocket 端口。使用本地默认配置时是 `18765`；如果 MCP 启动时使用了 `--ws-port`，这里需要填同一个端口。域名接入并且服务走默认 WebSocket 端口时，可以留空。
+- `Bridge Host`：可填写服务器的局域网 IP、`127.0.0.1`、`localhost` 或域名。填写域名时可以不填端口，例如 `bridge.example.com`。
+- `WS Port`：WebSocket 端口。使用本地默认配置时是 `18765`；如果 MCP 启动时使用了 `--ws-port`，这里需要填同一个端口。域名接入并且服务走默认 WebSocket 端口时，可以留空。
 - `Token`：`streamable-http` 多用户模式下用于把浏览器扩展和 MCP 客户端绑定到同一个用户上下文。留空时扩展会自动写入默认值 `__default__`。如果你使用 Bearer token 访问远端 MCP 服务，这里必须填写和客户端完全一致的 token。
 
 ## 配置 MCP
@@ -176,8 +176,9 @@ CDP Bridge 支持两种 MCP 传输模式，可根据使用场景选择：
 | `--transport` | `stdio` | 两种模式 | MCP 传输模式。可选 `stdio` 或 `streamable-http`。 |
 | `--ws-port` | `18765` | 两种模式 | 浏览器扩展连接的 WebSocket 端口。无论使用 `stdio` 还是 `streamable-http`，都可以配置。 |
 | `--port` | `8000` | 仅 `streamable-http` | MCP HTTP 服务端口。只在 `--transport streamable-http` 时使用，客户端连接地址是 `http://127.0.0.1:<port>/mcp`。 |
-| `--tokens` | 空 | 仅 `streamable-http` | 允许接入的 token 白名单，多个 token 用英文逗号分隔；为空时接受任意 token。 |
-| --host | 127.0.0.1 | 仅 `streamable-http` | 默认`streamable-http`启动时监听的是127.0.0.1，无法进行远程访问。通过增加该参数，可指定监听的ip，可配置为0.0.0.0监听所有网卡的ip。 |
+| `--tokens` | 空 | 仅 `streamable-http` | 允许接入的 token 白名单，多个 token 用英文逗号分隔；仅本机监听时可留空。 |
+| `--host` | `127.0.0.1` | 仅 `streamable-http` | MCP HTTP 监听地址。默认也用于扩展 WebSocket。 |
+| `--ws-host` | HTTP 模式跟随 `--host`，stdio 模式仅本机 | 两种模式 | 单独指定扩展监听地址。只需远程 MCP 时可设置 `--ws-host 127.0.0.1`。 |
 
 注意：`--ws-port` 是浏览器扩展连接后端的端口；`--port` 是 MCP 客户端连接后端的 HTTP 端口。两者不是同一个端口。
 
@@ -199,8 +200,8 @@ uvx cdp-bridge@latest --transport streamable-http --port 8000 --ws-port 18767
 # streamable-http 模式，只允许指定 token 接入
 uvx cdp-bridge@latest --transport streamable-http --port 8000 --tokens "team_alice,team_bob"
 
-# streamable-http 模式，同时指定 MCP HTTP 端口和监听的ip，远程机器可通过172.25.240.1:8000访问运行的MCP Server
-uvx cdp-bridge@latest --transport streamable-http --host 172.25.240.1 --port 8000
+# 局域网示例。先将 CDP_BRIDGE_TOKENS 环境变量设为随机生成的长密钥
+uvx cdp-bridge@latest --transport streamable-http --host 172.25.240.1 --port 8000 --ws-port 18765
 
 # 也可以通过环境变量传入 token 白名单
 CDP_BRIDGE_TOKENS="team_alice,team_bob" uvx cdp-bridge@latest --transport streamable-http --port 8000
@@ -283,6 +284,13 @@ python reports/V-002-2026-07-12/eval_mcp_compare_v2.py --preflight
 
 </details>
 
+### 局域网连接与排错
+
+- 示例中，MCP 客户端连接 `http://172.25.240.1:8000/mcp`，扩展填写主机 `172.25.240.1` 和端口 `18765`。使用 `--host 0.0.0.0` 时，客户端仍需填写服务器的实际 IP。
+- 如果扩展握手返回 401、403 或服务端提示缺少 WebSocket 库，先确认扩展连接的是启动日志中的 `--ws-port`。扩展在握手后发送 token，无需为 MCP HTTP 端口安装 WebSocket 库。
+- 任一服务监听非本机地址时，必须配置 `CDP_BRIDGE_TOKENS` 或 `--tokens`，不能使用 `__default__`。建议每个用户使用独立的随机长密钥。HTTP 和 WS 均为明文，只在可信网络或加密隧道内使用，避免直接暴露到公网。
+- 内部 HTTP 服务固定监听 `127.0.0.1` 的 `--ws-port + 1` 端口，请保留该端口。每个 HTTP 实例需要独立的端口组。
+
 ### Token 与多用户隔离
 
 `streamable-http` 模式下，服务端会按 token 隔离浏览器会话空间。
@@ -291,7 +299,7 @@ python reports/V-002-2026-07-12/eval_mcp_compare_v2.py --preflight
 - 浏览器扩展通过弹窗里的 `Token` 字段传同一个 token
 - **客户端 token 和扩展 token 必须完全一致**，这样服务端才能把它们路由到同一个用户上下文
 - 如果扩展里没有填写 token，会自动使用默认值 `__default__`
-- 如果服务端没有配置 `--tokens`，任何 token 都可以接入；配置了 `--tokens` 后，只允许白名单中的 token
+- 仅本机监听且未配置白名单时，任何 token 都可以接入；配置了 `--tokens` 后，只允许白名单中的 token
 - 在**同一台电脑**上，你可以让不同浏览器 Profile 使用不同 token，从而并行操作同一个平台的多个账号
 - 在**不同电脑**上，你也可以让多个用户分别连接到同一个 `streamable-http` 服务，并通过不同 token 实现隔离
 
@@ -371,7 +379,7 @@ uvx cdp-bridge@latest --transport streamable-http --port 8000 --ws-port 18767
 
 ```bash
 # stdio 模式
-claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.25
+claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.26
 
 # streamable-http 模式（先启动服务，再注册）
 claude mcp add --transport http cdp-bridge http://127.0.0.1:8000/mcp
