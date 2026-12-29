@@ -6,6 +6,8 @@ CDP Bridge MCP · [English](./doc/README_EN.md)
 
 20 秒演示：两个本地测试账号打开相同的网址。蓝线和橙线标出演示请求各自的路径；两张订单页和读回的结果取自实际 MCP 测试。
 
+> **只共享此页（当前源码）** 如需在首次连接前限制共享范围，请直接[加载源码扩展](#只共享此页)。下方 v0.1.27 下载包会自动上报标签页，不具备此功能。
+
 ## 快速安装 · 读出第一个标签页
 
 1. 准备一个用于试用的 Chrome Profile，在装有 [Claude Code](https://code.claude.com/docs/en/quickstart) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/) 的电脑上打开项目终端。扩展可以读取和操作该 Profile 的页面，0.1.27 也会移除其中页面和子框架的 CSP 响应头。
@@ -110,7 +112,7 @@ graph TB
 1. MCP 客户端通过 **stdio**（子进程）或 **streamable-http**（HTTP 端点）连接 `cdp-bridge` 服务；在 `streamable-http` 模式下，客户端可通过 `Authorization: Bearer <token>` 指定自己的用户上下文。
 2. 服务端的 `Token Middleware` 负责提取 token，`TokenManager` 负责按 token 隔离会话；同一个 token 下的 MCP 请求和浏览器扩展连接会被路由到同一个上下文。
 3. TMWebDriver 启动供浏览器扩展连接的 WebSocket（默认 :18765）和内部 HTTP fallback（默认 :18766）；不同电脑上的用户、或同一台电脑上不同 Browser Profile 的扩展，都可以同时接入。
-4. 每个浏览器扩展在连接时会上报自己的 token 和已打开标签页（`ext_ws` 模式）；服务端据此把不同 profile、不同账号、不同用户的真实浏览器页面隔离开来。
+4. 每个浏览器扩展在连接时会上报自己的 token 和授权范围内的标签页（`ext_ws` 模式）；服务端据此把不同 profile、不同账号、不同用户的真实浏览器页面隔离开来。
 5. 当 MCP 工具被调用（如 `browser_execute_js`），服务端只会把 JS 代码发送到当前 token 对应的浏览器会话；扩展的 background.js 优先使用 `chrome.scripting.executeScript` 在页面 MAIN world 执行，若页面有 CSP 限制则自动降级为 CDP `Runtime.evaluate`。
 6. 执行结果通过 WebSocket 返回服务端，再由 MCP 协议返回给对应客户端；因此可以同时操作同一平台的多个账号，也可以支持多台电脑上的多用户并发使用而互不干扰。
 
@@ -144,7 +146,16 @@ MCP 服务当前暴露以下 12 个工具：
 3. 点击“加载已解压的扩展程序”。
 4. 选择 `src/cdp_bridge/tmwd_cdp_bridge` 文件夹。
 
-默认情况下，扩展会连接本地 WebSocket 服务 `127.0.0.1:18765`。
+### 只共享此页
+
+当前源码扩展在选择前保持暂停。默认服务地址为 `127.0.0.1:18765`。请先停用旧扩展，避免它继续上报标签页。已发送的信息无法撤回。
+
+1. 按上方步骤加载当前源码的扩展，先保存主机、端口和 Token。在普通 HTTP(S) 页面 A 打开扩展弹窗，核对标题和网址，点击 **只共享此页**。
+2. 使用 `browser_get_tabs` 检查列表，使用 `browser_observe` 查看控件，使用 `browser_act` 点击或填写。单页模式禁止任意 JavaScript、原始 CDP、批处理、截图、全局 Cookie 和跨页操作。页面自身仍可响应点击、提交表单或打开新页。
+3. 在扩展后台的开发者工具中检查 WebSocket 消息。首条 `ext_ready` 应只有 A。切换到 B、新开或关闭其他页面时不应出现标签页更新。在 B 保持前台时重启服务，重连仍应只有 A。
+4. 点击 **停止共享** 即可断开。刷新、跳转、网址变化、关闭、替换页面、修改连接配置或无法确认原文档时，单页授权失效。相同网址的新页面也需要重新选择。
+
+需要原有自动化功能时，明确选择 **共享全部标签页**。这会启用全局 CDP 能力并移除页面和子框架的 CSP 响应头。两种授权仅在当前浏览器会话中有效，浏览器重启后需要重新选择。
 
 扩展弹窗里可以修改连接配置：
 
@@ -476,7 +487,7 @@ openclaw mcp set cdp-bridge '{"transport":"streamable-http","url":"http://remote
 ### 注意事项
 
 - 本项目需要 Python 3.10 或更高版本。
-- 浏览器扩展内置自动重连机制：首次连接失败后会持续探测 WebSocket 服务（每 ~5 秒），当 MCP 服务启动后会自动恢复连接。如果看到 ERR_CONNECTION_REFUSED，等待数秒即可自动恢复。
+- 浏览器扩展在授权有效时内置自动重连机制：首次连接失败后会持续探测 WebSocket 服务（每 ~5 秒），当 MCP 服务启动后会自动恢复连接。如果看到 ERR_CONNECTION_REFUSED，等待数秒即可自动恢复。
 - 页面自动化会运行在你的真实浏览器会话中，请只连接你信任的 MCP 客户端。
 
 ## 致谢

@@ -8,6 +8,8 @@ Two local demo accounts share the same dashboard URL. The 20-second walkthrough 
 
 ## Quick install · read your first tab
 
+> **Single-page sharing is available in the source tree.** Use the [source extension](#share-only-this-page) for consent before the first connection. The v0.1.27 ZIP below reports tabs automatically.
+
 1. Open a terminal in your Claude Code project. You’ll need [Claude Code](https://code.claude.com/docs/en/quickstart), [uv](https://docs.astral.sh/uv/getting-started/installation/) and a Chrome profile for testing. The extension can read and act on pages in that profile. Version 0.1.27 also removes Content Security Policy headers for frames in that profile.
 2. [Download the source ZIP with the Chrome extension · v0.1.27](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.27.zip). Extract it to a folder you can keep. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `src/cdp_bridge/tmwd_cdp_bridge` inside the extracted project. Open a regular website in that profile.
 3. Register the MCP server in your project, then start a new Claude Code session there and approve the project MCP connection when prompted.
@@ -110,7 +112,7 @@ graph TB
 1. The MCP client connects to the `cdp-bridge` service via **stdio** (subprocess) or **streamable-http** (HTTP endpoint). In `streamable-http` mode, the client specifies its user context with the `Authorization: Bearer <token>` header.
 2. The server's `Token Middleware` extracts the token, and `TokenManager` isolates sessions by token. MCP requests and browser extension connections under the same token are routed to the same context.
 3. TMWebDriver starts the browser-extension WebSocket (default :18765) and internal HTTP fallback (default :18766). Users on different machines, or different Browser Profiles on the same machine, can all connect simultaneously.
-4. Each browser extension reports its token and open tabs upon connection (`ext_ws` mode). The server uses this to isolate real browser pages across different profiles, accounts, and users.
+4. Each browser extension reports its token and authorized tabs upon connection (`ext_ws` mode). The server uses this to isolate real browser pages across different profiles, accounts, and users.
 5. When an MCP tool is called (e.g. `browser_execute_js`), the server only sends JavaScript to the browser session matching the current token. The extension's background.js first tries `chrome.scripting.executeScript` in the page's MAIN world, and automatically falls back to CDP `Runtime.evaluate` if the page has CSP restrictions.
 6. Execution results are returned to the server through WebSocket, then relayed to the corresponding client through the MCP protocol. This allows simultaneous multi-account operations on the same platform and concurrent multi-user access from different machines without interference.
 
@@ -144,7 +146,17 @@ In Chrome or another Chromium-based browser:
 3. Click "Load unpacked".
 4. Select the `src/cdp_bridge/tmwd_cdp_bridge` folder.
 
-By default, the extension connects to the local WebSocket service at `127.0.0.1:18765`.
+### Share only this page
+
+Disable older copies before loading the source extension. Previously sent data cannot be recalled. The source extension starts paused. Save the connection settings first (default address `127.0.0.1:18765`). On a regular HTTP(S) page A, check the title and URL in the popup and click **只共享此页**.
+
+Use `browser_get_tabs`, `browser_observe` and `browser_act` to list the shared page and interact with its controls. Arbitrary scripts, raw CDP, batches, screenshots, global cookies and cross-tab commands are blocked. Clicks can still submit forms or open new tabs.
+
+Check WebSocket messages in the extension worker's DevTools. The first `ext_ready` should list only A. Other tabs opening, closing or gaining focus should produce no tab updates. Restart the server while B is focused and verify that only A returns.
+
+Click **停止共享** to disconnect. Reloads, URL changes, navigation, replacement, closure, connection settings changes and failed document checks invalidate single-page access. A new tab at the same URL needs fresh approval.
+
+**共享全部标签页** enables full automation, including browser-wide CDP and CSP header removal for pages and subframes. Both sharing modes require a fresh choice after a browser restart.
 
 You can change the connection settings from the extension popup:
 
@@ -451,7 +463,7 @@ Equivalent stdio configuration shape:
 ### Notes
 
 - This project requires Python 3.10 or newer.
-- The browser extension has built-in automatic reconnect logic. If the first connection fails, it keeps probing the WebSocket service about every 5 seconds and reconnects once the MCP service is available. If you see `ERR_CONNECTION_REFUSED`, wait a few seconds.
+- The browser extension reconnects while authorization remains valid. If the first connection fails, it keeps probing the WebSocket service about every 5 seconds and reconnects once the MCP service is available. If you see `ERR_CONNECTION_REFUSED`, wait a few seconds.
 - Page automation runs in your real browser session, so only connect MCP clients that you trust.
 
 ## Acknowledgements

@@ -12,6 +12,7 @@ let bridgeWsUrl = buildWsUrl(bridgeConfig);
 let connecting = false;
 let bridgeStatus = 'connecting';
 let connectionVersion = 0;
+importScripts('sharing.js');
 
 async function loadBridgeConfig() {
   bridgeConfig = await chrome.storage.local.get(DEFAULT_BRIDGE_CONFIG);
@@ -46,40 +47,52 @@ function isLocalBridge(host) {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('CDP Bridge installed');
-  // Strip CSP headers to allow eval/inline scripts
-  chrome.declarativeNetRequest.updateDynamicRules({
+  // Remove the persistent rule installed by older versions.
+  chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [9999] });
+});
+
+function configureFullAccess(enabled) {
+  return chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [9999],
-    addRules: [{
+    addRules: enabled ? [{
       id: 9999, priority: 1,
       action: { type: 'modifyHeaders', responseHeaders: [
         { header: 'content-security-policy', operation: 'remove' },
         { header: 'content-security-policy-report-only', operation: 'remove' }
       ]},
       condition: { urlFilter: '*', resourceTypes: ['main_frame', 'sub_frame'] }
-    }]
+    }] : []
   });
-});
+}
 
 async function handleExtMessage(msg, sender) {
+  await sharingReady;
+  if (msg.cmd === 'badge_status') {
+    return { full: grant?.mode === 'all', visible: grant?.mode === 'all' || (grant?.mode === 'single' &&
+      sender.tab?.id === grant.id && sender.documentId === grant.documentId) };
+  }
   // Connection settings and credentials belong exclusively to the popup.
-  if (['bridge_config_get', 'bridge_config_set', 'bridge_status'].includes(msg.cmd)
+  if (['bridge_candidate', 'bridge_share', 'bridge_config_get', 'bridge_config_set', 'bridge_status'].includes(msg.cmd)
       && sender.url !== chrome.runtime.getURL('popup.html')) return { ok: false };
-  if (msg.cmd === 'bridge_status') return { status: bridgeStatus };
+  if (msg.cmd === 'bridge_candidate') {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    return { page: tab && await readPage(tab.id) };
+  }
+  if (msg.cmd === 'bridge_share') return chooseSharing(msg);
+  if (msg.cmd === 'bridge_status') return { status: bridgeStatus, grant };
   if (msg.cmd === 'bridge_config_get') return { ok: true, data: await loadBridgeConfig() };
   if (msg.cmd === 'bridge_config_set') {
     const nextConfig = { ...(msg.config || {}) };
     if (!nextConfig.bridgeToken) nextConfig.bridgeToken = DEFAULT_BRIDGE_CONFIG.bridgeToken;
+    if (grant?.mode === 'single') await setGrant(null);
     await chrome.storage.local.set(nextConfig);
     await loadBridgeConfig();
-    connectionVersion++;
-    connecting = false;
-    if (ws) ws.close();
-    ws = null;
+    disconnect();
     connectWS();
     return { ok: true, data: bridgeConfig };
   }
 
+  if (grant?.mode !== 'all') return { ok: false, error: 'Full sharing required' };
   // 业务事件
 
   if (msg.cmd === 'semantic') return await handleSemantic(msg, sender);
@@ -135,19 +148,22 @@ async function handleExtMessage(msg, sender) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  handleExtMessage(msg, sender).then(sendResponse);
+  handleExtMessage(msg, sender).then(sendResponse, () =>
+    sendResponse({ ok: false, error: '操作失败，请检查扩展权限。' }));
   return true;
 });
 
-async function handleSemantic(msg, sender) {
+async function handleSemantic(msg, sender, selected = null) {
   const tabId = Number(msg.tabId || sender.tab?.id);
   if (!Number.isInteger(tabId) || tabId <= 0) return { ok: false, error: 'No valid tabId provided' };
   try {
+    const target = selected ? { tabId, documentIds: [selected.documentId] } : { tabId };
     const result = await chrome.scripting.executeScript({
-      target: { tabId },
+      target,
       world: 'ISOLATED',
       func: semanticPageOperation,
       args: [{
+        expectedUrl: selected?.url ?? null,
         method: msg.method,
         limit: msg.limit,
         ref: msg.ref,
@@ -161,10 +177,11 @@ async function handleSemantic(msg, sender) {
     if (msg.method === 'act' && data.status === 'success' && data._before_summary) {
       const before = data._before_summary;
       await new Promise(resolve => setTimeout(resolve, 120));
+      if (selected && grant !== selected) return { ok: false };
       const afterResult = await Promise.race([
         chrome.scripting.executeScript({
-          target: { tabId }, world: 'ISOLATED', func: semanticPageOperation,
-          args: [{ method: 'summary' }]
+          target, world: 'ISOLATED', func: semanticPageOperation,
+          args: [{ method: 'summary', expectedUrl: selected?.url ?? null }]
         }).catch(() => null),
         new Promise(resolve => setTimeout(() => resolve(null), 2000))
       ]);
@@ -179,7 +196,7 @@ async function handleSemantic(msg, sender) {
           removed_text: before.lines.filter(line => !afterLines.has(line)).slice(0, 10)
         };
         data.url_after = after.url;
-      } else {
+      } else if (!selected) {
         try {
           const tab = await chrome.tabs.get(tabId);
           data.diff.url_changed = before.url !== tab.url;
@@ -330,9 +347,11 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     chrome.runtime.reload();
     return;
   }
+  await sharingReady;
+  if (!grant) return;
   if (alarm.name === 'tmwd-ws-keepalive') {
     // Keepalive: ping to keep SW alive + detect dead connections
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    if (!connecting && ws && ws.readyState === WebSocket.OPEN) {
       try { ws.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
       scheduleKeepalive();
     } else if (!connecting) {
@@ -425,12 +444,17 @@ async function handleWsExec(data, socket) {
 }
 
 async function connectWS() {
+  await sharingReady;
+  const selected = grant;
+  if (!selected) return;
   if (connecting || (ws && ws.readyState <= 1)) return; // CONNECTING or OPEN
   connecting = true;
   bridgeStatus = 'connecting';
   const version = connectionVersion;
   ws = null;
   await loadBridgeConfig();
+  const single = selected.mode === 'single';
+  if (single && !await verifyPage(selected)) return;
   if (version !== connectionVersion) return;
   console.log('[TMWD-WS] Connecting to', bridgeWsUrl);
   try {
@@ -449,7 +473,8 @@ async function connectWS() {
     if (socket !== ws) return;
     console.log('[TMWD-WS] Connected!');
     scheduleKeepalive(); // Keep SW alive while connected
-    const tabs = (await chrome.tabs.query({})).filter(t => isScriptable(t.url));
+    const tabs = single ? [await verifyPage(selected)] :
+      (await chrome.tabs.query({})).filter(t => isScriptable(t.url));
     if (socket !== ws || socket.readyState !== WebSocket.OPEN) return;
     const msg = {
       type: 'ext_ready',
@@ -462,7 +487,7 @@ async function connectWS() {
     console.log('[TMWD-WS] Sent ext_ready with', tabs.length, 'tabs');
   };
   socket.onmessage = async (event) => {
-    if (socket !== ws) return;
+    if (socket !== ws || connecting) return;
     try {
       const data = JSON.parse(event.data);
       if (data.id && data.code) {
@@ -470,6 +495,10 @@ async function connectWS() {
         // If code is a JSON string representing an object, parse it
         if (typeof code === 'string') {
           try { const p = JSON.parse(code); if (p && typeof p === 'object') code = p; } catch (_) {}
+        }
+        if (single) {
+          await handleSingleRequest(socket, data, code, selected);
+          return;
         }
         if (typeof code === 'object' && code !== null && code.cmd) {
           // Custom protocol message → route to handleExtMessage
@@ -513,7 +542,7 @@ chrome.runtime.onInstalled.addListener(() => connectWS());
 // Sync tab list on changes
 async function sendTabsUpdate() {
   const socket = ws;
-  if (connecting || !socket || socket.readyState !== WebSocket.OPEN) return;
+  if (grant?.mode !== 'all' || connecting || !socket || socket.readyState !== WebSocket.OPEN) return;
   const tabs = (await chrome.tabs.query({})).filter(t => isScriptable(t.url) && !/streamlit/i.test(t.title));
   if (socket !== ws || socket.readyState !== WebSocket.OPEN) return;
   const msg = {
@@ -523,8 +552,12 @@ async function sendTabsUpdate() {
   if (bridgeConfig.bridgeToken) msg.token = bridgeConfig.bridgeToken;
   ws.send(JSON.stringify(msg));
 }
-chrome.tabs.onUpdated.addListener((_, changeInfo) => {
-  if (changeInfo.status === 'complete') sendTabsUpdate();
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.status === 'loading' || change.url || change.discarded) revokeTab(id);
+  if (change.status === 'complete') sendTabsUpdate();
 });
-chrome.tabs.onRemoved.addListener(() => sendTabsUpdate());
+chrome.tabs.onRemoved.addListener(id => {
+  revokeTab(id);
+  sendTabsUpdate();
+});
 chrome.tabs.onCreated.addListener(() => sendTabsUpdate());

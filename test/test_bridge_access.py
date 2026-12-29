@@ -83,6 +83,20 @@ class ListenerTests(unittest.TestCase):
         self.assertEqual(server.driver.token_manager.contexts, {})
         self.assertNotIn("wrong-key", self.logs.getvalue())
 
+    def test_narrowing_share_drops_previous_active_tab(self):
+        self.run_cli("--transport", "streamable-http", "--tokens", "secret-one")
+        first = self.client()
+        self.send(first, type="ext_ready", token="secret-one", tabs=[{"id": 8}, {"id": 7}])
+        ctx = server.driver.get_context("secret-one")
+        self.assertEqual(ctx.default_session_id, "8")
+        second = self.client()
+        self.send(second, type="ext_ready", token="secret-one", tabs=[{"id": 7}])
+        first.handle_close()
+        self.assertEqual(ctx.default_session_id, "7")
+        self.assertEqual([tab["id"] for tab in ctx.get_all_active_sessions()], ["7"])
+        second.handle_close()
+        self.assertIsNone(ctx.default_session_id)
+
     def test_session_bound_to_initial_token(self):
         self.run_cli("--transport", "streamable-http", "--tokens", "secret-one,secret-two")
         client = self.client()

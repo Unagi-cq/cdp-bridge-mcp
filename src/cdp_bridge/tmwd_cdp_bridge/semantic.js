@@ -1,6 +1,7 @@
 // This function is serialized by chrome.scripting.executeScript into the isolated world.
 // Keep its helpers inside the function so they are available after serialization.
 async function semanticPageOperation(request) {
+  if (request.expectedUrl && location.href !== request.expectedUrl) return null;
   const stateKey = '__cdpBridgeSemanticStateV1';
   const lifetimeMs = 60000;
   const normalize = text => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 160);

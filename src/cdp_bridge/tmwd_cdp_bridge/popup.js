@@ -11,6 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
   for (const id of ['bridgeHost', 'bridgePort']) {
     document.getElementById(id).addEventListener('input', updatePreview);
   }
+  setupSharing();
   loadBridgeConfig();
   loadBadgeState();
   refreshStatus();
@@ -71,8 +72,12 @@ async function saveBridgeConfig() {
 }
 
 async function refreshStatus() {
-  const { status } = await chrome.runtime.sendMessage({ cmd: 'bridge_status' });
+  const { status, grant } = await chrome.runtime.sendMessage({ cmd: 'bridge_status' });
+  document.getElementById('scope').textContent = grant?.mode === 'all'
+    ? '已授权全部标签页' : grant ? '已授权 · ' + pageLabel(grant) : '未共享 · 请选择共享范围';
+  document.getElementById('stopShare').hidden = !grant;
   const messages = {
+    paused: '已暂停连接',
     connecting: '正在连接 WebSocket…',
     connected: 'WebSocket 已连接',
     rejected: '连接被拒绝，请检查扩展 Token 是否在服务端白名单内。',
@@ -108,4 +113,26 @@ function generateToken() {
   field.type = 'text';
   field.value = token;
   field.select();
+}
+
+function pageLabel(page) {
+  return (page.title || '无标题') + ' · ' + page.url;
+}
+
+async function setupSharing() {
+  let page;
+  for (const [id, mode] of Object.entries({ sharePage: 'single', shareAll: 'all', stopShare: 'stop' })) {
+    document.getElementById(id).onclick = async () => {
+      if (mode === 'all' && !confirm('允许桥接服务查看所有可访问标签页、执行脚本和读取 Cookie，直至停止共享或浏览器会话结束？')) return;
+      const result = await chrome.runtime.sendMessage({ cmd: 'bridge_share', mode, page });
+      const error = document.getElementById('shareError');
+      error.hidden = result.ok;
+      error.textContent = result.error || '';
+      await refreshStatus();
+    };
+  }
+  ({ page } = await chrome.runtime.sendMessage({ cmd: 'bridge_candidate' }));
+  document.getElementById('candidate').textContent = page
+    ? '当前页 · ' + pageLabel(page) : '请在普通 HTTP(S) 网页上选择单页共享';
+  document.getElementById('sharePage').disabled = !page;
 }

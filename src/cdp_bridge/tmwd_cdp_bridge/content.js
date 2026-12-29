@@ -1,7 +1,8 @@
 ;(function(){ if (/streamlit/i.test(document.title)) return;
 
-// Remove meta CSP tags
-document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(e => e.remove());
+chrome.runtime.sendMessage({ cmd: 'badge_status' }).then(scope => {
+  if (scope?.full) document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(e => e.remove());
+});
 
 // Indicator badge at bottom-right (userscript style)
 (function(){
@@ -41,7 +42,7 @@ document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(
     document.querySelectorAll('.tmwd-bridge-notice').forEach(n=>n.remove());
     const n=document.createElement('div');
     n.className='tmwd-bridge-notice';
-    n.innerHTML='<div class="tmwd-bridge-notice-icon">i</div><div><div class="tmwd-bridge-notice-title">CDP Bridge 已连接</div><p class="tmwd-bridge-notice-message"></p></div>';
+    n.innerHTML='<div class="tmwd-bridge-notice-icon">i</div><div><div class="tmwd-bridge-notice-title">CDP Bridge 已授权</div><p class="tmwd-bridge-notice-message"></p></div>';
     n.querySelector('.tmwd-bridge-notice-message').textContent=message;
     (document.body||document.documentElement).appendChild(n);
     requestAnimationFrame(()=>n.classList.add('is-visible'));
@@ -56,8 +57,8 @@ document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(
     const d=document.createElement('div');
     d.id='ljq-ind';
     d.setAttribute('role','button');
-    d.setAttribute('aria-label','CDP Bridge connected');
-    d.title='CDP Bridge 已连接';
+    d.setAttribute('aria-label','CDP Bridge shared');
+    d.title='CDP Bridge 已授权';
     d.innerHTML='<span class="ljq-ind-dot"></span><span class="ljq-ind-text">CDP Bridge</span><span class="ljq-ind-close" title="关闭浮标">×</span>';
 
     if(savedPosition){
@@ -100,7 +101,7 @@ document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(
     document.addEventListener('mouseup',_end);
     document.addEventListener('touchend',_end);
     d.querySelector('.ljq-ind-close').addEventListener('click',e=>{e.stopPropagation();hideBadge();});
-    d.addEventListener('click',()=>{if(d._preventClick){d._preventClick=false;return;}showBridgeNotice('会话活跃\nURL: '+location.href);});
+    d.addEventListener('click',()=>{if(d._preventClick){d._preventClick=false;return;}showBridgeNotice('已授权共享\nURL: '+location.href);});
     (document.body||document.documentElement).appendChild(d);
     badgeEl=d;
   }
@@ -110,20 +111,21 @@ document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').forEach(
     chrome.storage.local.set({badgeHidden:true});
   }
 
-  function showBadge(){
-    chrome.storage.local.set({badgeHidden:false});
-    createBadge(null);
+  let refreshId = 0;
+  async function refreshBadge() {
+    const id = ++refreshId;
+    const [stored, scope] = await Promise.all([
+      chrome.storage.local.get(['badgePosition','badgeHidden']),
+      chrome.runtime.sendMessage({ cmd: 'badge_status' })
+    ]);
+    if (id !== refreshId) return;
+    if (scope?.visible && !stored.badgeHidden) createBadge(stored.badgePosition);
+    else { badgeEl?.remove(); badgeEl = null; }
   }
-
-  chrome.storage.local.get(['badgePosition','badgeHidden'],stored=>{
-    if(!stored.badgeHidden)createBadge(stored.badgePosition);
-  });
-
-  chrome.storage.onChanged.addListener(changes=>{
-    if(changes.badgeHidden){
-      if(changes.badgeHidden.newValue)hideBadge();
-      else showBadge();
-    }
+  refreshBadge();
+  window.addEventListener('pageshow', refreshBadge);
+  chrome.storage.onChanged.addListener(changes => {
+    if (changes.badgeHidden || changes.badgeRefresh) refreshBadge();
   });
 })();
 

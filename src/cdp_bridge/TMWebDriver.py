@@ -68,6 +68,13 @@ class UserContext:
             if not session.is_active() and time.time() - session.disconnect_at > 600:
                 del self.sessions[sid]
 
+    def refresh_default_session(self):
+        current = self.sessions.get(self.default_session_id)
+        if current is None or not current.is_active():
+            self.default_session_id = next(
+                (s.id for s in self.sessions.values() if s.is_active()), None
+            )
+
     def get_all_active_sessions(self):
         return [{'id': session.id, **session.info} for session in self.sessions.values()
                 if session.is_active()]
@@ -275,6 +282,7 @@ class TMWebDriver:
                             if sess and sess.is_active() and sess.ws_client is self:
                                 sess.info = session_info
                             else: driver._register_client(session_id, self, session_info, token=token)
+                        ctx.refresh_default_session()
                     elif kind == 'ack':
                         ctx.acks[data.get('id','')] = True
                     elif kind == 'result':
@@ -311,13 +319,12 @@ class TMWebDriver:
         if ctx.default_session_id is None: ctx.default_session_id = session_id
 
     def _unregister_client(self, client: WebSocket) -> None:
-        if self.multi_user:
-            for ctx in list(self.token_manager.contexts.values()):
-                for session in ctx.sessions.values():
-                    if session.ws_client == client: session.mark_disconnected()
-        else:
-            for session in self._default_ctx.sessions.values():
-                if session.ws_client == client: session.mark_disconnected()
+        contexts = list(self.token_manager.contexts.values()) if self.multi_user else [self._default_ctx]
+        for ctx in contexts:
+            for session in ctx.sessions.values():
+                if session.ws_client == client:
+                    session.mark_disconnected()
+            ctx.refresh_default_session()
 
     def execute_js(self, code, timeout=15, session_id=None, token=None) -> Any:
         ctx = self.get_context(token)

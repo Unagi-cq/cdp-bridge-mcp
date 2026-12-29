@@ -24,6 +24,11 @@ button:active{transform:translateY(1px);box-shadow:none}
 .config .full{grid-column:1 / -1;}
 .preview{grid-column:1 / -1;color:#6b7280;font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;}
 .status-left:not([data-status="connected"]) .dot{background:#d97706;box-shadow:none;}
+#scope,#candidate{overflow-wrap:anywhere;max-height:54px;overflow:auto;font-size:12px;}
+#candidate{color:#5f6b7a}
+#shareAll{background:#526176}
+#stopShare{background:#ad3535}
+button:disabled{opacity:.5;cursor:default}
 </style>
 </head>
 <body>
@@ -38,6 +43,17 @@ button:active{transform:translateY(1px);box-shadow:none}
     </div>
   </div>
   <div class="config">
+    <strong class="full" id="scope">正在检查共享范围…</strong>
+    <div class="full" id="candidate"></div>
+    <div class="full" style="display:flex;gap:8px">
+      <button id="sharePage" disabled>只共享此页</button>
+      <button id="shareAll">共享全部标签页</button>
+      <button id="stopShare" hidden>停止共享</button>
+    </div>
+    <div class="full" style="font-size:11px;color:#5f6b7a">单页仅支持观察和操作控件，刷新或跳转后需重新授权。</div>
+    <div class="full" id="shareError" role="alert" hidden></div>
+  </div>
+  <div class="config">
     <div><label>Bridge Host</label><input id="bridgeHost" placeholder="127.0.0.1"></div>
     <div><label>WS Port</label><input id="bridgePort" type="number" min="1" max="65535" placeholder="optional"></div>
     <div class="full"><label>Token (http模式下的用户标识)</label><div style="display:flex;gap:6px;"><input id="bridgeToken" type="password" placeholder="optional" style="flex:1"><button id="genToken" style="width:auto;padding:0 10px;font-size:11px;background:#4f5d73;">随机</button></div></div>
@@ -49,7 +65,7 @@ button:active{transform:translateY(1px);box-shadow:none}
       <span style="font-size:13px;font-weight:500;">页面浮标</span>
       <button id="toggleBadge" style="background:#4f5d73;">隐藏浮标</button>
     </div>
-    <div class="full" style="color:#6b7280;font-size:11px;">右下角的 CDP Bridge 连接状态浮标</div>
+    <div class="full" style="color:#6b7280;font-size:11px;">右下角的 CDP Bridge 共享授权浮标</div>
   </div>
   <div class="status">
     <div class="status-left"><span class="dot"></span><span id="state">正在连接…</span></div>
