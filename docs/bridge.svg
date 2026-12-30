@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 470" fill="none" stroke="#20211e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+ <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".85" stroke="none" fill="#20211e"/></pattern>
+ <g id="cloud" fill="#fffef7"><path d="M0 0q1-14 21-14c2-30 48-38 58-8q24-8 29 8q21-1 22 14z"/><path d="M30 8h38m9 0h10" stroke-width="2"/></g>
+ <g id="tower" fill="#ff6435">
+ <path d="M-17 351l6-183h22l6 183z"/><path d="M3 168h8l6 183H7z" fill="#20211e"/>
+ <path d="M-20 171v-11h35v11zm-3 170h44v18h-44z" fill="#fffdf4"/>
+ <path d="M-5 158v-36l34 10-34 11" fill="#ff6435"/><path d="M-6 189v44m0 9v12" stroke="#fffaf0"/>
+ </g>
+ <g id="win" fill="#fffef7">
+ <rect x="5" y="6" width="178" height="99" rx="10" fill="#20211e"/>
+ <rect width="178" height="99" rx="10"/>
+ <path d="M0 26h178"/><circle cx="14" cy="13" r="3" fill="#ff6435" stroke-width="2"/><circle cx="26" cy="13" r="3" stroke-width="2"/><circle cx="38" cy="13" r="3" stroke-width="2"/>
+ <path d="M147 13h15M72 74h66" stroke-width="4"/>
+ <circle cx="37" cy="62" r="21" fill="currentColor"/><circle cx="37" cy="56" r="7"/><path d="M24 77q13-26 26 0"/>
+ <circle cx="156" cy="73" r="5" fill="#89dc94" stroke-width="2"/>
+ </g>
+ <path id="wave" d="M0 0q12 12 24 0q12 12 24 0q12 12 24 0q12 12 24 0q12 12 24 0q12 12 24 0"/>
+</defs>
+<circle cx="323" cy="220" r="124" fill="#ff6736" stroke="none"/>
+<path d="M197 213h253v113H197z" fill="url(#dots)" stroke="none"/>
+<g stroke-width="2.3"><use href="#cloud" x="30" y="228"/><use href="#cloud" x="480" y="245"/><use href="#cloud" transform="translate(216 151) scale(.72)"/>
+<path d="M291 59q10-2 17 9 6-14 19-13m5 26q7-4 13 4 4-9 13-9M66 174q7-2 12 5 4-9 12-8M552 160q9-1 14 7 5-10 15-10"/></g>
+<path d="M16 364q34-69 94-74t114 31q90-56 179-8 88-64 154-18l66 69" fill="#fffdf4"/>
+<path d="M16 364q34-69 94-74t114 31q90-56 179-8 88-64 154-18l66 69" fill="url(#dots)" stroke="none"/>
+<path d="M42 302Q131 269 190 174Q320 374 450 174Q509 269 598 302" stroke-width="5"/>
+<path d="M70 291v17m24-30v30m24-47v47m24-69v69m24-98v98m48-100v100m24-74v74m24-54v54m24-40v40m24-34v34m20-34v34m24-40v40m24-54v54m24-74v74m24-100v100m48-98v98m24-69v69m24-47v47m24-30v30m24-17v17" stroke-width="2"/>
+<use href="#tower" x="190"/><use href="#tower" x="450"/>
+<path d="M38 305h564v15H38z" fill="#ff6435"/><path d="M40 319h560" stroke-width="7"/>
+<g fill="#20211e"><path d="M16 362l18-35 58-1 26 36zm508 0 28-36h49l23 36z"/><path d="M278 346h65l-12 13h-43z"/><path d="M307 341v-45l-28 45zm7 0v-32l18 32z" fill="#fffdf4"/></g>
+<path d="M9 362h622"/><use href="#wave" x="36" y="375"/><use href="#wave" x="255" y="375"/><use href="#wave" x="458" y="375"/>
+<use href="#wave" x="128" y="393"/><use href="#wave" x="376" y="393"/><use href="#wave" x="248" y="412"/>
+<path d="M215 375h15m194 1h9M300 396h41m-130 17h13m192 0h12m-138 18h56" stroke-width="2"/>
+<g font-family="Arial,sans-serif" font-size="16" font-weight="bold">
+<g transform="translate(26 34) rotate(-7 90 50)" color="#ff9364"><use href="#win"/><text x="70" y="58" stroke="none" fill="#20211e">Profile A</text></g>
+<g transform="translate(434 24) rotate(7 90 50)" color="#93beff"><use href="#win"/><text x="70" y="58" stroke="none" fill="#20211e">Profile B</text></g></g>
+<path d="M368 171v54l13-13 13 23 12-7-13-22 19-3z" fill="#fffef7" stroke-width="4"/><path d="M353 158l-9-9m25 2 2-12m-25 37-12 1" stroke-width="4"/>
+</svg>

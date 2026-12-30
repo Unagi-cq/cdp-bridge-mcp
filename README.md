@@ -1,12 +1,12 @@
 # 让一个 AI 工作台分别操作多个已登录的 Chrome 账号
 
-CDP Bridge MCP · [English](./doc/README_EN.md)
+CDP Bridge MCP · [官网](https://unagi-cq.github.io/cdp-bridge-mcp/) · [English](./doc/README_EN.md)
 
 ![两个 Chrome Profile 打开同一个订单后台，分别读回 North Studio 的 12 单和 South Studio 的 7 单](./doc/demo/two-profiles.gif)
 
 20 秒演示：两个本地测试账号打开相同的网址。蓝线和橙线标出演示请求各自的路径；两张订单页和读回的结果取自实际 MCP 测试。
 
-> **只共享此页（当前源码）** 如需在首次连接前限制共享范围，请直接[加载源码扩展](#只共享此页)。下方 v0.1.28 下载包会自动上报标签页，不具备此功能。
+> **v0.1.28 默认暂停共享。** 请先停用旧版扩展，再选择[只共享此页](#只共享此页)或共享全部标签页。
 
 ## 快速安装 · 读出第一个标签页
 

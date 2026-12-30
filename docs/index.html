@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CDP Bridge MCP · 让 AI 操作已登录的 Chrome</title>
+<meta name="description" content="通过本地 MCP 服务连接 Claude Code、Codex 和 Chrome。复用登录状态，按页授权，分别操作多个浏览器账号。">
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><nav class="wrap">
+<a class="brand" href="./"><img width="39" height="39" src="logo.svg" alt="">CDP Bridge <small>MCP</small></a>
+<div class="links"><a href="#features">核心功能</a><a href="#demo">使用演示</a><a href="#install">快速开始</a><a href="https://github.com/Unagi-cq/cdp-bridge-mcp#readme">文档 ↗</a></div>
+<a class="github" href="https://github.com/Unagi-cq/cdp-bridge-mcp"><svg width="21" height="21" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.94-2.7-.94-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.87.31-1.59.82-2.15-.08-.2-.35-1.02.08-2.12 0 0 .67-.22 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.43 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.54.74.54 1.49v2.21c0 .21.15.46.55.38A8 8 0 0 0 8 0"/></svg>GitHub</a>
+</nav></header>
+<main>
+<section class="hero wrap">
+<div>
+<a class="version" href="https://github.com/Unagi-cq/cdp-bridge-mcp/releases/tag/v0.1.28"><b>v0.1.28</b> 支持单页共享 <span>→</span></a>
+<h1>让 AI 操作你<br>已登录的 <em>Chrome</em></h1>
+<p>通过本地 MCP 服务，把 Claude Code、Codex 接入你正在用的浏览器。保留登录状态，按需共享页面，一个工作台就能管理多个账号。</p>
+<div class="actions"><a class="button primary" href="#install">快速开始 <span>→</span></a><a class="button" href="#demo"><svg width="17" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2L16 9 4 16Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>查看演示</a></div>
+</div>
+<img class="art" src="bridge.svg" width="640" height="470" alt="一座橙色吊桥连接两个独立的 Chrome Profile">
+</section>
+<section id="features"><div class="wrap features">
+<article><svg viewBox="0 0 48 48"><rect x="3" y="6" width="41" height="34" rx="5"/><path d="M3 17h41M10 12h1m5 0h1"/><circle cx="34" cy="33" r="12" fill="#ff8456"/><path d="m29 33 4 4 7-8"/></svg>
+<h2>复用登录状态</h2><p>直接读取已经打开的后台，提取订单、报表和页面内容，省去重复登录。</p></article>
+<article><svg viewBox="0 0 48 48"><path fill="#ff8456" d="M24 3Q32 9 42 10v12Q41 37 24 45 7 37 6 22V10Q16 9 24 3Z"/><circle cx="24" cy="21" r="5" fill="#fff"/><path d="M24 26v6"/></svg>
+<h2>只共享当前页</h2><p>扩展默认暂停。选定页面后，AI 可以读取和操作这一页。刷新或跳转后需重新授权。</p></article>
+<article><svg viewBox="0 0 48 48"><circle cx="32" cy="15" r="8"/><path d="M23 26Q40 20 46 38H28"/><circle cx="16" cy="17" r="9" fill="#ff8456"/><path fill="#ff8456" d="M2 41q1-13 14-13t14 13Z"/></svg>
+<h2>多账号独立操作</h2><p>为每个 Chrome Profile 配置不同的 Token。同一个网址，也能分别读取各账号的数据。</p></article>
+</div></section>
+<section class="wrap block demo" id="demo">
+<div><strong>使用演示</strong><h2>同一个后台，<br>两个账号各有几单？</h2><p>两个测试账号打开相同的订单页。AI 分别通过 north 和 south 两条连接查询，读到 North Studio 有 12 单，South Studio 有 7 单。</p>
+<a class="more" href="https://github.com/Unagi-cq/cdp-bridge-mcp#接着试双账号">查看双账号配置 ↗</a></div>
+<video controls playsinline preload="metadata" width="1000" height="688" src="demo.mp4" aria-label="双账号订单查询实测"></video></section>
+<section class="wrap block setup" id="install">
+<strong>快速开始</strong><h2>读出第一个标签页</h2>
+<ol><li><h3>安装 Chrome 扩展</h3><p>先停用旧版扩展。<a href="https://github.com/Unagi-cq/cdp-bridge-mcp/releases/download/v0.1.28/cdp-bridge-extension-0.1.28.zip">下载扩展 v0.1.28 ↓</a> 并解压，在 <code>chrome://extensions</code> 开启开发者模式，点击「加载已解压的扩展程序」，选择含 manifest.json 的目录。</p></li>
+<li><h3>连接 MCP 客户端</h3><p>安装 <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> 后，在项目终端运行对应命令，然后重新打开客户端会话并启用连接。</p>
+<div class="terminal"><div><button aria-pressed="true">Claude Code</button><button aria-pressed="false">Codex</button><button id="copy" aria-live="polite">复制命令</button></div>
+<code id="cmd">claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.28</code></div></li>
+<li><h3>共享一个普通网页</h3><p>打开扩展，保存默认连接配置，核对网页标题和地址，点击「只共享此页」。向 AI 发送下面这句话，检查它返回的标题。</p><blockquote>列出当前浏览器标签页，告诉我标题。</blockquote></li></ol>
+<details><summary>什么时候需要共享全部标签页？</summary><p>跨页操作、截图和执行任意 JavaScript 需要完整共享。该模式会启用全局 CDP 能力并移除页面和子框架的 CSP 响应头。建议使用独立的测试 Profile，用完点击「停止共享」。</p></details>
+</section>
+</main>
+<footer><div class="wrap">CDP Bridge MCP · MIT License<a href="https://pypi.org/project/cdp-bridge/">PyPI ↗</a><a href="https://github.com/Unagi-cq/cdp-bridge-mcp/issues">反馈问题 ↗</a></div></footer>
+<script src="site.js"></script>
+</body></html>
