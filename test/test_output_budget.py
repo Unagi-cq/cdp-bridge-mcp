@@ -1,12 +1,14 @@
 """Tool responses should stay small without silently dropping scan content."""
 import base64
 import json
+from io import BytesIO
+from PIL import Image
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cdp_bridge import server, simphtml
+from cdp_bridge import screenshots, server, simphtml
 
 
 class OutputBudgetTests(unittest.IsolatedAsyncioTestCase):
@@ -72,18 +74,85 @@ class OutputBudgetTests(unittest.IsolatedAsyncioTestCase):
         content = simphtml.get_html(self.driver, cutlist=True)
         self.assertIn("22 more items hidden", content)
 
-    async def test_native_image_and_legacy_save(self):
-        png = b"\x89PNG\r\n\x1a\n"
-        encoded = base64.b64encode(png).decode()
+    def prepare_capture(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve() / "captures"
+        directory = patch.object(screenshots, "_ROOT", root)
+        directory.start()
+        self.addCleanup(directory.stop)
+        buf = BytesIO()
+        Image.new("RGB", (3, 2), "red").save(buf, "PNG")
+        encoded = base64.b64encode(buf.getvalue()).decode()
         self.driver.execute_js.return_value = {"data": {"data": encoded}}
+        return root, encoded
+
+    async def test_native_and_legacy_no_writes(self):
+        root, encoded = self.prepare_capture()
+        tools = {tool.name for tool in await server.mcp.list_tools()}
+        self.assertNotIn("browser_save_image", tools)
         blocks = await server.mcp.call_tool("browser_screenshot", {})
         self.assertEqual(len(blocks), 1)
-        self.assertEqual(blocks[0].type, "image")
         self.assertEqual(blocks[0].mimeType, "image/png")
         self.assertEqual(blocks[0].data, encoded)
-        legacy = await server.browser_screenshot(as_base64=True)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "shot.png"
-            saved = json.loads(await server.browser_save_image(legacy, str(path)))
-            self.assertEqual(saved["status"], "success", saved)
-            self.assertEqual(path.read_bytes(), png)
+        legacy = json.loads(await server.browser_screenshot(as_base64=True))
+        self.assertEqual(legacy["base64"], encoded)
+        self.assertFalse(root.exists())
+
+    async def test_save_returns_image_and_path(self):
+        root, encoded = self.prepare_capture()
+        blocks = await server.mcp.call_tool("browser_screenshot", {"save": True, "filename": "首页.png"})
+        self.assertEqual(blocks[0].data, encoded)
+        path = Path(json.loads(blocks[1].text)["saved_path"])
+        self.assertEqual(path, root / "首页.png")
+        with Image.open(path) as image:
+            self.assertEqual(image.getpixel((0, 0)), (255, 0, 0, 255))
+        saved = json.loads(await server.browser_screenshot(save=True, as_base64=True))
+        self.assertEqual(saved["base64"], encoded)
+        self.assertTrue(Path(saved["saved_path"]).is_file())
+
+    async def test_refuse_paths_and_invalid_content(self):
+        root, _ = self.prepare_capture()
+        for name in ("../test.png", "/test.png", r"dir\test.png", "test.txt", "CON.png"):
+            result = await server.browser_screenshot(save=True, filename=name)
+            self.assertEqual(json.loads(result)["status"], "error")
+        self.driver.execute_js.assert_not_called()
+        for invalid in ("!", "YWJj", "iVBORw0KGgo="):
+            self.driver.execute_js.return_value = {"data": {"data": invalid}}
+            self.assertEqual(json.loads(await server.browser_screenshot(save=True))["status"], "error")
+        self.assertFalse(root.exists())
+
+    async def test_refuse_overwrite_and_links(self):
+        root, _ = self.prepare_capture()
+        target = root.parent / "existing.png"
+        target.write_bytes(b"keep")
+        root.symlink_to(root.parent, target_is_directory=True)
+        async def refused():
+            result = await server.browser_screenshot(save=True, filename="existing.png")
+            self.assertEqual(json.loads(result)["status"], "error")
+        await refused()
+        root.unlink()
+        root.mkdir(mode=0o700)
+        path = root / target.name
+        path.symlink_to(target)
+        await refused()
+        self.assertEqual(target.read_bytes(), b"keep")
+        path.unlink()
+        path.write_bytes(b"original")
+        await refused()
+        self.assertEqual(path.read_bytes(), b"original")
+
+    async def test_token_namespaces(self):
+        root, _ = self.prepare_capture()
+        paths = []
+        for token in ("north", "south"):
+            reset = server.current_token.set(token)
+            try:
+                result = await server.browser_screenshot(save=True, filename="same.png", as_base64=True)
+                path = Path(json.loads(result)["saved_path"])
+                self.assertNotIn(token, path.parent.name)
+                self.assertEqual(path.parent.parent, root)
+                paths.append(path)
+            finally:
+                server.current_token.reset(reset)
+        self.assertNotEqual(*paths)

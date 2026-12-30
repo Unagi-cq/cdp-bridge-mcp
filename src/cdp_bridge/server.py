@@ -1,10 +1,11 @@
-import asyncio, json, time, base64
-from pathlib import Path
+import asyncio, json, time
 from typing import Any
 from contextvars import ContextVar
 
 from mcp.server.fastmcp import FastMCP
-from mcp.types import ImageContent
+from mcp.types import ImageContent, TextContent
+
+from .screenshots import save_capture, screenshot_name
 
 from . import simphtml
 
@@ -398,12 +399,22 @@ async def browser_navigate(url: str) -> str:
 
 
 @mcp.tool(structured_output=False)
-async def browser_screenshot(tab_id: str = "", as_base64: bool = False) -> ImageContent | str:
-    """Return the selected or active tab as an MCP PNG image.
-    Use as_base64 only for legacy JSON export to browser_save_image (large text).
+async def browser_screenshot(tab_id: str = "", as_base64: bool = False,
+                             save: bool = False, filename: str = "") -> ImageContent | list | str:
+    """Capture the selected or active tab. Returns a native PNG by default.
+    save=True also saves this capture on the MCP server and returns saved_path.
+    Optional filename is a simple .png name, never a path. Existing files are refused.
+    as_base64=True returns large legacy JSON instead of native image blocks.
     """
     token = _get_token()
     def _run():
+        if filename and not save:
+            return json.dumps({"status": "error", "msg": "filename requires save=true."})
+        if save:
+            try:
+                name = screenshot_name(filename)
+            except ValueError as exc:
+                return json.dumps({"status": "error", "msg": str(exc)})
         d = get_driver()
         if len(d.get_all_sessions(token=token)) == 0:
             return json.dumps({"status": "error", "msg": "No browser tabs connected."}, ensure_ascii=False)
@@ -417,105 +428,20 @@ async def browser_screenshot(tab_id: str = "", as_base64: bool = False) -> Image
         png = data.get("data") if isinstance(data, dict) else data
         if not isinstance(png, str) or not png:
             return json.dumps({"status": "error", "msg": "Screenshot did not return PNG data."})
+        metadata = {"status": "success", "format": "png"}
+        if save:
+            try:
+                metadata["saved_path"] = str(save_capture(png, name, token))
+            except FileExistsError:
+                return json.dumps({"status": "error", "msg": "File exists. Choose another filename."})
+            except Exception:
+                return json.dumps({"status": "error", "msg": "Cannot validate or save screenshot."})
         if as_base64:
-            return json.dumps({"status": "success", "format": "png", "base64": png})
-        return ImageContent(type="image", mimeType="image/png", data=png)
-    return await asyncio.to_thread(_run)
-
-
-@mcp.tool()
-async def browser_save_image(screenshot_json_str_or_file: str, output_path: str = "") -> str:
-    """Save base64 screenshot data to PNG file.
-
-    Args:
-        screenshot_json_str_or_file: JSON from browser_screenshot(as_base64=true), or path to a JSON file containing the screenshot data.
-        output_path: Output PNG file path or directory. Behavior:
-            - Existing directory: save as {directory}/screenshot_{timestamp}.png
-            - File path with existing parent dir: save directly to that file
-            - File path with non-existing parent dir: return error
-            - Empty/not provided: auto-generate based on input path or timestamp
-
-    Returns:
-        JSON with status, saved_path, and size_bytes.
-    """
-    def _run():
-        try:
-            from datetime import datetime
-
-            # Determine if input is a file path or JSON string
-            content = screenshot_json_str_or_file
-            input_path = None
-            if not content.lstrip().startswith(("{", "[")):
-                candidate = Path(content).expanduser()
-                try:
-                    if candidate.is_file():
-                        input_path = candidate
-                        content = candidate.read_text(encoding="utf-8")
-                except OSError:
-                    # Non-path input (for example, a very large JSON string).
-                    pass
-
-            # Parse the screenshot JSON result
-            data = json.loads(content)
-
-            # Handle nested result structure: {"status": "success", "result": "{...}"}
-            result_str = data.get("result", "")
-            if isinstance(result_str, str) and result_str.startswith("{"):
-                data = json.loads(result_str)
-
-            # Extract base64 data
-            b64_data = data.get("base64", "")
-            if not b64_data:
-                return json.dumps({"status": "error", "msg": "No base64 data found in screenshot JSON"}, ensure_ascii=False)
-
-            # Decode base64
-            img_data = base64.b64decode(b64_data, validate=True)
-
-            # Determine output path
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            if output_path:
-                output_path_obj = Path(output_path).resolve()
-                if output_path_obj.is_dir():
-                    # output_path is an existing directory -> save inside with timestamp filename
-                    save_path = output_path_obj / f"screenshot_{timestamp}.png"
-                elif not output_path_obj.parent.exists():
-                    return json.dumps({
-                        "status": "error",
-                        "msg": f"Parent directory does not exist: {output_path_obj.parent}"
-                    }, ensure_ascii=False)
-                else:
-                    # output_path is a file path (directory exists) -> save directly
-                    save_path = output_path_obj
-            else:
-                # No output_path provided -> use default logic
-                if input_path:
-                    save_path = input_path.parent.resolve() / f"{input_path.stem}.png"
-                else:
-                    save_path = Path.cwd().resolve() / f"screenshot_{timestamp}.png"
-
-            # Ensure parent directory exists
-            save_path.parent.mkdir(parents=True, exist_ok=True)
-
-            # Resolve to absolute path
-            save_path = save_path.resolve()
-
-            # Save the image
-            with open(save_path, "wb") as f:
-                f.write(img_data)
-
-            return json.dumps({
-                "status": "success",
-                "saved_path": str(save_path),
-                "size_bytes": len(img_data)
-            }, ensure_ascii=False)
-
-        except json.JSONDecodeError as e:
-            return json.dumps({"status": "error", "msg": f"Invalid JSON: {e}"}, ensure_ascii=False)
-        except base64.binascii.Error as e:
-            return json.dumps({"status": "error", "msg": f"Invalid base64 data: {e}"}, ensure_ascii=False)
-        except Exception as e:
-            return json.dumps({"status": "error", "msg": str(e)}, ensure_ascii=False)
-
+            return json.dumps({**metadata, "base64": png})
+        image = ImageContent(type="image", mimeType="image/png", data=png)
+        if save:
+            return [image, TextContent(type="text", text=json.dumps(metadata, ensure_ascii=False))]
+        return image
     return await asyncio.to_thread(_run)
 
 

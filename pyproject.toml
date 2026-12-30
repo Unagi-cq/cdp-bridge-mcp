@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cdp-bridge"
-version = "0.1.27"
+version = "0.1.28"
 description = "MCP server that bridges clients to a real browser through CDP and a companion extension."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -32,6 +32,7 @@ dependencies = [
     "beautifulsoup4>=4.14.3",
     "bottle>=0.13.4",
     "mcp>=1.27.0,<2.0.0",
+    "pillow>=12.2.0",
     "requests>=2.33.1",
     "simple-websocket-server>=0.4.4",
 ]
