@@ -18,6 +18,12 @@ CDP Bridge MCP · [English](./doc/README_EN.md)
 claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.28
 ```
 
+如果 PyPI 或镜像还没有新版，可将命令中的 `uvx cdp-bridge==0.1.28` 替换为以下命令，直接使用 GitHub Release 的安装包。
+
+```sh
+uvx --from https://github.com/Unagi-cq/cdp-bridge-mcp/releases/download/v0.1.28/cdp_bridge-0.1.28-py3-none-any.whl cdp-bridge
+```
+
 复制到 Claude Code：
 
 > 列出当前浏览器标签页，告诉我标题。

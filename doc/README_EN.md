@@ -18,6 +18,12 @@ Two local demo accounts share the same dashboard URL. The 20-second walkthrough 
 claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.28
 ```
 
+If PyPI or your mirror does not have this version yet, replace `uvx cdp-bridge==0.1.28` with the following command to use the GitHub release wheel.
+
+```sh
+uvx --from https://github.com/Unagi-cq/cdp-bridge-mcp/releases/download/v0.1.28/cdp_bridge-0.1.28-py3-none-any.whl cdp-bridge
+```
+
 Ask Claude Code:
 
 > List my current browser tabs and tell me their titles.
