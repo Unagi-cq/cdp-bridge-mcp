@@ -78,7 +78,7 @@ test('share exactly one document from the first frame', async t => {
   assert.notEqual(other, tabId);
   assert.equal((await request(observe, other)).type, 'error');
   for (const code of [{ ...observe, tabId: other }, { cmd: 'cdp', method: 'Network.getAllCookies' },
-    { cmd: 'batch' }, { cmd: 'tabs' }, { cmd: 'bridge_share', mode: 'all' }, 'document.cookie']) {
+    { cmd: 'cdp', method: 'Page.captureScreenshot' }, { cmd: 'batch' }, { cmd: 'tabs' }, { cmd: 'bridge_share', mode: 'all' }, 'document.cookie']) {
     assert.equal((await request(code)).type, 'error');
   }
   const { result } = await request(JSON.stringify(observe));
@@ -117,4 +117,11 @@ test('share exactly one document from the first frame', async t => {
   await popup.locator('#shareAll').click();
   await waitFor(() => connections[4]?.frames.length);
   assert.equal(connections[4].frames[0].tabs.length, 3);
+  const full = connections[4];
+  const capture = { cmd: 'cdp', method: 'Page.captureScreenshot', params: { format: 'png' } };
+  full.socket.send(JSON.stringify({ id: 'shot', tabId: full.frames[0].tabs[0].id, code: JSON.stringify(capture) }));
+  await waitFor(() => full.frames.some(f => f.id === 'shot'));
+  const shot = full.frames.find(f => f.id === 'shot');
+  assert.equal(shot.type, 'result', shot.error);
+  assert.match(shot.result.data, /^iVBORw0KGgo/);
 });

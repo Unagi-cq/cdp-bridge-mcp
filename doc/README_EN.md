@@ -8,14 +8,14 @@ Two local demo accounts share the same dashboard URL. The 20-second walkthrough 
 
 ## Quick install · read your first tab
 
-> **Single-page sharing is available in the source tree.** Use the [source extension](#share-only-this-page) for consent before the first connection. The v0.1.27 ZIP below reports tabs automatically.
+> **v0.1.28 starts paused.** Disable the old extension first, then [share only this page](#share-only-this-page) or opt into full sharing.
 
-1. Open a terminal in your Claude Code project. You’ll need [Claude Code](https://code.claude.com/docs/en/quickstart), [uv](https://docs.astral.sh/uv/getting-started/installation/) and a Chrome profile for testing. The extension can read and act on pages in that profile. Version 0.1.27 also removes Content Security Policy headers for frames in that profile.
-2. [Download the source ZIP with the Chrome extension · v0.1.27](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.27.zip). Extract it to a folder you can keep. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `src/cdp_bridge/tmwd_cdp_bridge` inside the extracted project. Open a regular website in that profile.
+1. Open a terminal in your Claude Code project. You’ll need [Claude Code](https://code.claude.com/docs/en/quickstart), [uv](https://docs.astral.sh/uv/getting-started/installation/) and a Chrome profile for testing. The extension can read and act on pages in that profile.
+2. [Download the Chrome extension v0.1.28](https://github.com/Unagi-cq/cdp-bridge-mcp/releases/download/v0.1.28/cdp-bridge-extension-0.1.28.zip) and unzip it. At `chrome://extensions`, enable Developer mode and load the unpacked folder containing `manifest.json`. On a regular website open the popup, save the settings and click **只共享此页**.
 3. Register the MCP server in your project, then start a new Claude Code session there and approve the project MCP connection when prompted.
 
 ```sh
-claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.27
+claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.28
 ```
 
 Ask Claude Code:
@@ -28,12 +28,12 @@ Look for the title of the page you opened. Below is one tab from an actual `brow
 
 ## Try two accounts on one computer
 
-Close the single-profile Claude Code session first. In two Chrome profiles, load the extension and sign into different demo accounts on the same site. In each extension popup, set **Port** to `19245` and save a different **Token**. The local demo uses `north` and `south`.
+Close the single-profile Claude Code session first. In two Chrome profiles, load the extension and sign into different demo accounts on the same site. In each extension popup, set **Port** to `19245` and save a different **Token**. The local demo uses `north` and `south`. After saving, select a sharing mode in each profile.
 
 Start the shared local service and leave it running.
 
 ```sh
-uvx cdp-bridge==0.1.27 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
+uvx cdp-bridge==0.1.28 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
 ```
 
 In a fresh project directory, register both connections. Open Claude Code there and enable both servers.
@@ -118,7 +118,7 @@ graph TB
 
 ## Available Tools
 
-The MCP service currently exposes 12 tools:
+The MCP service currently exposes 11 tools:
 
 | Tool | Parameters | Description |
 | --- | --- | --- |
@@ -132,8 +132,9 @@ The MCP service currently exposes 12 tools:
 | `browser_batch` | `commands` (list[dict], required), `tab_id` (str), `timeout` (float) | Run multiple extension/CDP commands in a single request, ideal for complex operation chains that reuse CDP context |
 | `browser_wait` | `condition_js` (str, required), `timeout` (float), `interval` (float), `switch_tab_id` (str) | Poll a JavaScript condition expression until it returns a truthy value. `timeout` max wait in seconds (default 10); `interval` check interval in seconds (default 0.5) |
 | `browser_navigate` | `url` (str, required) | Navigate the active tab to a URL |
-| `browser_screenshot` | `tab_id` (str), `as_base64` (bool) | Returns an MCP PNG image. Use `as_base64=true` for legacy JSON or `browser_save_image` only, as this produces large text responses. |
-| `browser_save_image` | `screenshot_json_str_or_file` (str, required), `output_path` (str) | Save the base64 screenshot data from `browser_screenshot` as a local PNG file. `screenshot_json_str_or_file` is the screenshot JSON string or JSON file path; `output_path` is the output file path or directory |
+| `browser_screenshot` | `tab_id`, `as_base64`, `save`, `filename` | Requires full sharing. Returns a PNG by default. Set `save=true` to also return its saved path. |
+
+**Saving screenshots (v0.1.28)** replaces `browser_save_image` with one call to `browser_screenshot(save=true, filename="home.png")`. The returned `saved_path` is on the MCP server under `~/.cdp-bridge-screenshots/`, with separate subdirectories for tokens. Omit the name for automatic naming or use 1–100 ASCII letters, digits, Chinese characters, underscores or hyphens followed by `.png`. Paths, reserved names and overwrites are refused. Use `as_base64=true` for legacy JSON. Single-page sharing blocks screenshots.
 
 For semantic actions, call `browser_observe`, select a control `ref`, then pass its `tab_id` and `page_revision` to `browser_act`. Observe again after each action. The current version covers the main document and open Shadow DOM; controls inside iframes are not included.
 
@@ -144,11 +145,11 @@ In Chrome or another Chromium-based browser:
 1. Open `chrome://extensions/`.
 2. Enable "Developer mode".
 3. Click "Load unpacked".
-4. Select the `src/cdp_bridge/tmwd_cdp_bridge` folder.
+4. Select the folder containing `manifest.json` (in the source tree, `src/cdp_bridge/tmwd_cdp_bridge`).
 
 ### Share only this page
 
-Disable older copies before loading the source extension. Previously sent data cannot be recalled. The source extension starts paused. Save the connection settings first (default address `127.0.0.1:18765`). On a regular HTTP(S) page A, check the title and URL in the popup and click **只共享此页**.
+Disable older copies before loading the new extension. Previously sent data cannot be recalled. The new extension starts paused. Save the connection settings first (default address `127.0.0.1:18765`). On a regular HTTP(S) page A, check the title and URL in the popup and click **只共享此页**.
 
 Use `browser_get_tabs`, `browser_observe` and `browser_act` to list the shared page and interact with its controls. Arbitrary scripts, raw CDP, batches, screenshots, global cookies and cross-tab commands are blocked. Clicks can still submit forms or open new tabs.
 
@@ -380,7 +381,7 @@ In this case, the `Token` field in the browser extension popup must also be set 
 
 ```bash
 # stdio mode
-claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.27
+claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.28
 
 # streamable-http mode (start the service first, then register it)
 claude mcp add --transport http cdp-bridge http://127.0.0.1:8000/mcp

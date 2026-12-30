@@ -6,16 +6,16 @@ CDP Bridge MCP · [English](./doc/README_EN.md)
 
 20 秒演示：两个本地测试账号打开相同的网址。蓝线和橙线标出演示请求各自的路径；两张订单页和读回的结果取自实际 MCP 测试。
 
-> **只共享此页（当前源码）** 如需在首次连接前限制共享范围，请直接[加载源码扩展](#只共享此页)。下方 v0.1.27 下载包会自动上报标签页，不具备此功能。
+> **只共享此页（当前源码）** 如需在首次连接前限制共享范围，请直接[加载源码扩展](#只共享此页)。下方 v0.1.28 下载包会自动上报标签页，不具备此功能。
 
 ## 快速安装 · 读出第一个标签页
 
-1. 准备一个用于试用的 Chrome Profile，在装有 [Claude Code](https://code.claude.com/docs/en/quickstart) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/) 的电脑上打开项目终端。扩展可以读取和操作该 Profile 的页面，0.1.27 也会移除其中页面和子框架的 CSP 响应头。
-2. [下载含 Chrome 扩展的源码 ZIP · v0.1.27](https://github.com/Unagi-cq/cdp-bridge-mcp/archive/refs/tags/v0.1.27.zip)，解压到一个可以保留的文件夹。打开 `chrome://extensions`，开启 **开发者模式**，选择 **加载已解压的扩展程序**，选中解压后的 `src/cdp_bridge/tmwd_cdp_bridge` 目录。在这个 Profile 打开一个普通网页。
+1. 准备一个用于试用的 Chrome Profile，在装有 [Claude Code](https://code.claude.com/docs/en/quickstart) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/) 的电脑上打开项目终端。扩展可以读取和操作该 Profile 的页面。
+2. [下载 Chrome 扩展 v0.1.28](https://github.com/Unagi-cq/cdp-bridge-mcp/releases/download/v0.1.28/cdp-bridge-extension-0.1.28.zip) 并解压。在 `chrome://extensions` 开启开发者模式，点击“加载已解压的扩展程序”，选择含 `manifest.json` 的目录。在普通网页打开扩展弹窗，保存配置并点击“只共享此页”。
 3. 在项目终端执行下面的命令，然后在同一目录新开 Claude Code 会话，按提示启用项目的 MCP 连接。
 
 ```sh
-claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.27
+claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.28
 ```
 
 复制到 Claude Code：
@@ -28,12 +28,12 @@ claude mcp add --scope project --transport stdio cdp-bridge -- uvx cdp-bridge==0
 
 ## 接着试双账号
 
-先退出刚才的单账号 Claude Code 会话。在两个 Chrome Profile 里分别加载扩展，用不同测试账号登录同一个网站。在两个扩展弹窗中把 **Port** 都设为 `19245`，**Token** 分别填 `north`、`south`，点击保存连接配置。
+先退出刚才的单账号 Claude Code 会话。在两个 Chrome Profile 里分别加载扩展，用不同测试账号登录同一个网站。在两个扩展弹窗中把 **Port** 都设为 `19245`，**Token** 分别填 `north`、`south`，点击保存连接配置。 保存后分别在目标页选择共享范围。
 
 在一个终端启动本地服务并保持运行。
 
 ```sh
-uvx cdp-bridge==0.1.27 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
+uvx cdp-bridge==0.1.28 --transport streamable-http --port 19240 --ws-port 19245 --tokens north,south
 ```
 
 在另一个终端进入新的项目目录，添加两条连接。在该目录启动 Claude Code，启用这两项服务。
@@ -118,7 +118,7 @@ graph TB
 
 ## 可用工具
 
-MCP 服务当前暴露以下 12 个工具：
+MCP 服务当前暴露以下 11 个工具：
 
 | 工具名 | 参数 | 说明 |
 | --- | --- | --- |
@@ -132,8 +132,9 @@ MCP 服务当前暴露以下 12 个工具：
 | `browser_batch` | `commands` (list[dict], 必填), `tab_id` (str), `timeout` (float) | 一次请求批量执行多个扩展/CDP 命令，适合需要复用 CDP 上下文的复杂操作链 |
 | `browser_wait` | `condition_js` (str, 必填), `timeout` (float), `interval` (float), `switch_tab_id` (str) | 轮询等待 JavaScript 条件表达式返回真值。`timeout` 最长等待秒数（默认 10）；`interval` 检查间隔秒数（默认 0.5） |
 | `browser_navigate` | `url` (str, 必填) | 导航活动标签页到指定 URL |
-| `browser_screenshot` | `tab_id` (str), `as_base64` (bool) | 默认返回 MCP 原生 PNG 图片。需要旧版 JSON 或调用 `browser_save_image` 时设置 `as_base64=true`，会产生大量文本。 |
-| `browser_save_image` | `screenshot_json_str_or_file` (str, 必填), `output_path` (str) | 将 `browser_screenshot` 返回的 base64 截图数据保存为本地 PNG 文件。`screenshot_json_str_or_file` 为截图 JSON 字符串或 JSON 文件路径；`output_path` 为输出路径或目录 |
+| `browser_screenshot` | `tab_id`, `as_base64`, `save`, `filename` | 共享全部标签页时可截图。默认只返回 PNG，`save=true` 同时返回保存路径。 |
+
+**截图保存（v0.1.28）** 旧的 `browser_save_image` 已移除。请改用 `browser_screenshot(save=true, filename="首页.png")` 一次截图并保存。文件保存在 MCP 服务器的 `~/.cdp-bridge-screenshots/` 下，有 Token 时使用独立子目录。返回的 `saved_path` 是服务器路径。文件名可省略以自动生成，或使用 1–100 个英文字母、数字、汉字、下划线或短横线加 `.png`，不接受路径和系统保留名，不覆盖已有文件。仅需旧版 JSON 时可设 `as_base64=true`。单页模式禁止截图。
 
 语义操作流程：先调用 `browser_observe`，从结果中选择控件的 `ref`，再把同一结果中的 `tab_id` 和 `page_revision` 传给 `browser_act`。操作后重新观察。当前版本支持页面主文档与开放的 Shadow DOM；iframe 内的控件尚未包含在结果中。
 
@@ -144,13 +145,13 @@ MCP 服务当前暴露以下 12 个工具：
 1. 打开 `chrome://extensions/`。
 2. 开启“开发者模式”。
 3. 点击“加载已解压的扩展程序”。
-4. 选择 `src/cdp_bridge/tmwd_cdp_bridge` 文件夹。
+4. 选择含 `manifest.json` 的扩展目录（源码中为 `src/cdp_bridge/tmwd_cdp_bridge`）。
 
 ### 只共享此页
 
-当前源码扩展在选择前保持暂停。默认服务地址为 `127.0.0.1:18765`。请先停用旧扩展，避免它继续上报标签页。已发送的信息无法撤回。
+新版扩展在选择前保持暂停。默认服务地址为 `127.0.0.1:18765`。请先停用旧扩展，避免它继续上报标签页。已发送的信息无法撤回。
 
-1. 按上方步骤加载当前源码的扩展，先保存主机、端口和 Token。在普通 HTTP(S) 页面 A 打开扩展弹窗，核对标题和网址，点击 **只共享此页**。
+1. 按上方步骤加载新版扩展，先保存主机、端口和 Token。在普通 HTTP(S) 页面 A 打开扩展弹窗，核对标题和网址，点击 **只共享此页**。
 2. 使用 `browser_get_tabs` 检查列表，使用 `browser_observe` 查看控件，使用 `browser_act` 点击或填写。单页模式禁止任意 JavaScript、原始 CDP、批处理、截图、全局 Cookie 和跨页操作。页面自身仍可响应点击、提交表单或打开新页。
 3. 在扩展后台的开发者工具中检查 WebSocket 消息。首条 `ext_ready` 应只有 A。切换到 B、新开或关闭其他页面时不应出现标签页更新。在 B 保持前台时重启服务，重连仍应只有 A。
 4. 点击 **停止共享** 即可断开。刷新、跳转、网址变化、关闭、替换页面、修改连接配置或无法确认原文档时，单页授权失效。相同网址的新页面也需要重新选择。
@@ -390,7 +391,7 @@ uvx cdp-bridge@latest --transport streamable-http --port 8000 --ws-port 18767
 
 ```bash
 # stdio 模式
-claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.27
+claude mcp add --transport stdio cdp-bridge -- uvx cdp-bridge==0.1.28
 
 # streamable-http 模式（先启动服务，再注册）
 claude mcp add --transport http cdp-bridge http://127.0.0.1:8000/mcp
